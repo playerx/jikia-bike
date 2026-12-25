@@ -15,7 +15,7 @@ import { Sound } from './sound.js';
 import { BIZ, COURTS, START, PLACES, LAP, BOUNDS, AREAS, PATHS, ROADS } from './data.js';
 
 const $ = (i) => document.getElementById(i), store = { get(k, d) { try { return JSON.parse(localStorage.getItem('jikia:' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('jikia:' + k, JSON.stringify(v)); } catch { } } };
-const touch = matchMedia('(pointer:coarse)').matches, detail = store.get('detail', 'auto'), low = new URLSearchParams(location.search).has('high') ? false : detail === 'light' ? true : detail === 'full' ? false : touch || (navigator.hardwareConcurrency || 8) <= 4 && !matchMedia('(min-width:1200px)').matches, calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+const touch = matchMedia('(pointer:coarse)').matches, detail = store.get('detail', 'auto'), low = new URLSearchParams(location.search).has('high') ? false : detail === 'full' ? false : true /* Light unless the player picks Full (menu) or opens ?high */, calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x)), HOURS = { morning: 9.3, noon: 13.4, gold: 16.9, dusk: 18.75, night: 22 };
 let done = 0; const tick = async (s, p) => { done = Math.max(done, p); $('load').textContent = s; $('bar').style.width = done * 100 + '%'; await new Promise(r => setTimeout(r, 20)); };
 
