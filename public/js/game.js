@@ -34,7 +34,7 @@ async function boot() {
   await tick('Calling the neighbours out', .86); const rider = new Rider(scene), life = makeLife(scene, world, parts, low, L), weather = new Weather(scene, { n: touch ? 800 : low ? 1500 : 4200 }), snd = new Sound(), eyeWorld = { height: H, surface: (x, z) => world.inside(x, z) ? 255 : 0 };
   life.ev.bark = (d) => snd.bark(d); life.ev.flap = () => snd.flap(); rider.mode = 1; rider.calm = calm;
   const bike = new Bike(START.x, START.z, START.yaw), keys = new Set(), stick = { on: false, x: 0, y: 0 };
-  const skipFly = touch; // phones: no flight over the yard before the ride, the camera waits behind the bike
+  const skipFly = !new URLSearchParams(location.search).has('fly'); // no flight over the yard before the ride, the camera waits behind the bike (?fly brings it back)
   let mode = 'fly', hour = clamp(+store.get('hour', 16.9) || 16.9, 0, 24);
   const setHour = (h) => { hour = h; store.set('hour', h); $('hour').value = h; const m = Math.round((h % 1) * 60 / 5) * 5 % 60; $('clock').textContent = `${Math.floor(h)}:${String(m).padStart(2, '0')}`; document.querySelectorAll('[data-time]').forEach(b => b.setAttribute('aria-pressed', Math.abs(HOURS[b.dataset.time] - h) < .06)); }, setTime = (n) => setHour(HOURS[n]); setHour(hour);
   const setRain = (v) => { weather.kind = v; $('rain').setAttribute('aria-pressed', v === 1); $('dry').setAttribute('aria-pressed', v !== 1); }; $('rain').onclick = () => setRain(1); $('dry').onclick = () => setRain(0); $('hour').oninput = (e) => setHour(+e.target.value);

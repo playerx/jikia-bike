@@ -115,5 +115,6 @@ body:not(.riding) #hud *{pointer-events:none!important}
 <div id="prog"><i id="bar"></i></div>
 <script>for(const e of["gesturestart","gesturechange","gestureend","contextmenu"])addEventListener(e,x=>x.preventDefault());let lt=0;addEventListener("touchend",x=>{const n=Date.now();if(n-lt<350&&!x.target.closest("button,#panel,input"))x.preventDefault();lt=n},{passive:false});addEventListener("touchmove",x=>{if(!x.target.closest("#panel,#start,button"))x.preventDefault()},{passive:false})</script>
 <script type="module" src="js/game.js"></script>
+<script>if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}))</script>
 </body>
 </html>

@@ -49,7 +49,8 @@ export class Post {
   }
   /** Builds all shaders before the first picture. */
   async warm(scene, cam) {
-    const r = this.r, late = new Promise((ok) => setTimeout(ok, 12000)); r.setRenderTarget(this.main); const all = r.compileAsync(scene, cam); r.setRenderTarget(null); await Promise.race([all, late]);
+    const r = this.r, late = new Promise((ok) => setTimeout(ok, 12000)), culled = []; scene.traverse((o) => { if (o.frustumCulled) { culled.push(o); o.frustumCulled = false; } }); // everything, not only what the first camera sees: a pipeline built later stalls the picture
+    r.setRenderTarget(this.main); const all = r.compileAsync(scene, cam); r.setRenderTarget(null); await Promise.race([all, late]); for (const o of culled) o.frustumCulled = true;
   }
   fit() { const s = this.r.getDrawingBufferSize(new THREE.Vector2()); if (s.equals(this.size)) return; this.size.copy(s); this.main.setSize(s.x, s.y); const h = (n) => [Math.max(1, Math.ceil(s.x / 2 ** n)), Math.max(1, Math.ceil(s.y / 2 ** n))]; for (const a of this.a) a.setSize(...h(1)); this.d.forEach((d, i) => d.setSize(...h(i + 1))); this.up.forEach((d, i) => d.setSize(...h(i + 1))); }
   pass(m, rt) { this.q.material = m; this.r.setRenderTarget(rt); this.q.render(this.r); }
