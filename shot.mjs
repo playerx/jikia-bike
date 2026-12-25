@@ -1,0 +1,11 @@
+import { chromium } from 'playwright';
+const b = await chromium.launch({ args: ['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'] });
+const p = await b.newPage({ viewport: { width: 1200, height: 630 } });
+p.on('pageerror', e => console.log('ERR', e.message));
+p.on('console',m=>m.type()==='error'&&console.log('C',m.text().slice(0,150)));await p.goto('http://localhost:5173/?dpr=1');
+await p.waitForSelector('body.ready', { timeout: 400000 });
+await p.evaluate(() => { game.setHour(16.9); game.jump(game.bike.x, game.bike.z, game.bike.yaw); });
+await p.waitForTimeout(3000);
+const d = await p.evaluate(() => { game.frame(.016); return document.getElementById('view').toDataURL('image/jpeg', .9); });
+await (await import('fs')).promises.writeFile('/tmp/og-raw.jpg', Buffer.from(d.split(',')[1], 'base64'));
+await b.close();
