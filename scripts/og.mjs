@@ -29,7 +29,15 @@ const icon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
   <g transform="translate(30 70)">${bike(cream, 14)}</g>
 </svg>`;
 
-await sharp(Buffer.from(og)).jpeg({ quality: 88 }).toFile('public/og-image.jpg');
+// OG card: the first-person start view (captured by scripts/shot.mjs) with a small title badge.
+const badge = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630">
+  <rect x="36" y="36" width="470" height="96" rx="14" fill="${brick}" stroke="${cream}" stroke-width="4"/>
+  <g transform="translate(58 52) scale(.32)">${bike(cream, 14)}</g>
+  <text x="140" y="92" font-family="DejaVu Sans" font-weight="bold" font-size="48" fill="${cream}">Bike Jikiaze</text>
+  <rect x="36" y="548" width="420" height="46" rx="10" fill="${coal}" opacity=".8"/>
+  <text x="54" y="580" font-family="DejaVu Sans" font-size="24" fill="${cream}">Ride around Jikia House, Tbilisi · free in your browser</text>
+</svg>`;
+await sharp('scripts/og-shot.jpg').composite([{ input: Buffer.from(badge) }]).jpeg({ quality: 88 }).toFile('public/og-image.jpg');
 writeFileSync('public/favicon.svg', icon);
 await sharp(Buffer.from(icon)).resize(180).png().toFile('public/apple-touch-icon.png');
 await sharp(Buffer.from(icon)).resize(32).png().toFile('public/favicon-32.png');
