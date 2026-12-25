@@ -7,6 +7,7 @@ const serveIndex = {
   configureServer(server) {
     server.middlewares.use((req, _res, next) => {
       if (req.url === '/' || req.url.startsWith('/?')) req.url = '/index.html' + req.url.slice(1);
+      else if (req.url === '/legacy/' || req.url.startsWith('/legacy/?')) req.url = '/legacy/index.html' + req.url.slice(8);
       next();
     });
   },

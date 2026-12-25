@@ -10,67 +10,11 @@
 // c.tables = [[x, z, radius], …]     walkers go round these
 // c.ground = (x, z) => height        lets the soft spot under the feet lie flat on slopes
 // A kind is a body with a head: everybody in pipeline/people.json, then heads on other bodies (PAIRS in the bake). Up to 42 m a kind has its own meshes and sheet; further away, and for all shadows, one small mesh takes its corners from a texture, so that any mix of people is one draw call.
-import * as THREE from 'three'; import { env, wire } from './env.js'; import { openFile, fetchPacked } from '../worldfile.js'; import { rng, clamp } from '../util.js';
+import * as THREE from 'three'; import { env } from './env.js'; import { openFile, fetchPacked } from '../worldfile.js'; import { rng, clamp } from '../util.js';
 const LODS = [[15, 10], [43, 24]], INSIDE = [8, 28], FAR = 130, COLS = 4, NFAR = 520, NSHADE = 110; // up to this distance, places a kind
 const GEAR = { phone: 1, cap: 4, sunhat: 8, glasses: 16, backpack: 32, tote: 64, shopping: 128, helmet: 256, indoors: 1024, lit: 2048, sill: 4096 }, HATS = GEAR.cap | GEAR.sunhat | GEAR.helmet, BAGS = GEAR.backpack | GEAR.tote | GEAR.shopping; // bit = zone - 5
-const VERT = /* glsl */`
-#ifdef FAR
-uniform highp sampler2D uCorners; vec4 aP, aN, aJ, aW; vec2 fuv_;
-#else
-attribute vec4 aP, aN, aJ, aW;
-#endif
-attribute vec4 aA, aB, aC, aD; uniform highp sampler2D uBones; uniform vec4 uGain, uYm, uHatC; uniform vec3 uHatR, uPalm, uRatio; varying vec4 vCloth, vPart; varying vec3 vSkin;
-void bone_(int r, int b, vec3 p, vec3 n, float w, inout vec3 P, inout vec3 N) { ivec2 c = ivec2((r / ROWS) * BONES * 2 + b * 2, r % ROWS); vec4 q = texelFetch(uBones, c, 0); vec3 t = texelFetch(uBones, c + ivec2(1, 0), 0).xyz; P += w * (p + 2. * cross(q.xyz, cross(q.xyz, p) + q.w * p) + t); N += w * (n + 2. * cross(q.xyz, cross(q.xyz, n) + q.w * n)); }
-void pose_(float r, vec3 p, vec3 n, vec3 hang, out vec3 P, out vec3 N) { P = vec3(0.); N = vec3(0.); int k = int(r + .5); if (hang.y < 0.) { bone_(k, HAND, p, n, 1., P, N); P += hang; N = n; return; } for (int i = 0; i < 4; i++) { if (aW[i] < .004) break; bone_(k, int(aJ[i] + .5), p, n, aW[i], P, N); } }
-vec3 un_(float f) { vec3 c = floor(mod(abs(f) / vec3(65536., 256., 1.), 256.)) / 255.; return c * c; }
-void body_(out vec3 P, out vec3 N) {
-  vec4 Ym = uYm, hC = uHatC; vec3 hR = uHatR, palm = uPalm, ratio = uRatio;
-  #ifdef FAR
-  { int k = int(aB.w + .5) * 4, i = int(position.x + .5); aP = texelFetch(uCorners, ivec2(i, k), 0); aN = texelFetch(uCorners, ivec2(i, k + 1), 0); vec4 q = texelFetch(uCorners, ivec2(i, k + 2), 0); fuv_ = q.xy; aJ = vec4(mod(q.z, 32.), floor(q.z / 32.), 0., 0.); aW = vec4(q.w, 1. - q.w, 0., 0.);
-    Ym = texelFetch(uCorners, ivec2(0, k + 3), 0); hC = texelFetch(uCorners, ivec2(1, k + 3), 0); hR = texelFetch(uCorners, ivec2(2, k + 3), 0).xyz; palm = texelFetch(uCorners, ivec2(3, k + 3), 0).xyz; ratio = texelFetch(uCorners, ivec2(4, k + 3), 0).xyz; }
-  float raw = aP.w;
-  #else
-  float raw = floor(aP.w * 32767. + .5);
-  #endif
-  vec3 p = aP.xyz * 2., n = aN.xyz, P2, N2, hang = vec3(0.); float z = floor(raw / 64.), belly = (raw - z * 64.) / 63.; int flags = int(aB.y + .5), zi = int(z + .5); vPart = vec4(z, aN.w, 1., .2); vCloth = vec4(0.); vSkin = un_(aD.y) * 2. * (zi == 0 ? vec3(1.) : ratio);
-  if (zi > 4) { int bit = 1 << (zi == 6 ? 0 : zi - 5); if ((flags & bit) == 0) { P = vec3(0., -9., 0.); N = vec3(0., 1., 0.); return; }
-    #ifdef FAR
-    vec2 g = fuv_;
-    #else
-    vec2 g = uv;
-    #endif
-    vCloth = vec4(mix(un_(zi == 7 || zi == 8 || zi == 13 ? aD.z : zi == 12 ? aD.w : aC.w) * g.x, vec3(.14 * g.x), g.y), 1.); if (zi == 12) { hang = p - palm; hang.y = min(hang.y, -1e-5); p = palm; } }
-  else { float c = zi == 0 || zi == 4 ? aD.x : zi == 1 ? aC.x : zi == 2 ? aC.y : aC.z; vCloth = vec4(un_(c), c > .5 ? 1. : 0.); vPart.zw = zi == 0 || zi == 4 ? vec2(uGain.x, Ym.x) : zi == 1 ? vec2(uGain.y, Ym.y) : zi == 2 ? vec2(uGain.z, Ym.z) : vec2(uGain.w, Ym.w);
-    if ((flags & ${HATS}) != 0 && (zi == 0 || zi == 4)) { vec3 q = p - hC.xyz; float h = q.y + .161 * q.z; if (h > -.003) { float l = length(vec3(q.x, h, q.z) / hR); if (l > .965) p = hC.xyz + q * .965 / l; } } // hair stays under the hat
-    if (belly > .01) { vec2 d = p.xz - vec2(0., hC.w); p.xz += d / max(length(d), .01) * belly * aB.z; } }
-  if ((flags & 1024) != 0) vPart.y *= .3; if ((flags & 2048) != 0) vCloth.w += 2.;
-  pose_(aA.x, p, n, hang, P, N);
-  #ifndef COARSE
-  pose_(aA.y, p, n, hang, P2, N2); P = mix(P, P2, aA.z); N = mix(N, N2, aA.z); if (aA.w > .001) { pose_(aB.x, p, n, hang, P2, N2); P = mix(P, P2, aA.w); N = mix(N, N2, aA.w); }
-  #endif
-  if ((flags & 4096) != 0 && P.y < .98) { P.y = .98; N = vec3(0., 1., 0.); } // leaning on a window sill: nothing below it
-}`;
-const PAINT = /* glsl */`
-  int z_ = int(vPart.x + .5); float m_ = 0., s_ = 0., lit_ = step(1.5, vCloth.w), own_ = vCloth.w - 2. * lit_; diffuseColor.a = 1.;
-  if (z_ < 5) { vec2 gx_ = dFdx(vMapUv), gy_ = dFdy(vMapUv);
-    #ifdef PAIR
-    vec4 tx_ = z_ == 0 || z_ == 4 ? textureGrad(uFaceMap, vMapUv, gx_, gy_) : textureGrad(map, vMapUv, gx_, gy_);
-    #else
-    vec4 tx_ = texture2D(map, vMapUv);
-    #endif
-    if (z_ == 4) { vec2 g_ = (abs(gx_) + abs(gy_)) * 1024.; diffuseColor.a = tx_.a * (1. + .3 * max(0., log2(max(g_.x, g_.y)))); m_ = 1.; } else { m_ = (1. - smoothstep(.15, .42, tx_.a)); s_ = smoothstep(.62, .88, tx_.a); }`;
-/** wire() has a texture of its own to look after the light; this adds bones, hair cards and the colours of skin, hair and clothes. */
-function material(kind, defs, u) {
-  const far = kind === 'far', D = `#define BONES ${defs.bones}\n#define ROWS ${defs.rows}\n#define HAND ${defs.hand}\n${far ? '#define FAR\n#define COARSE\n' : ''}`, hook = (s, first) => { Object.assign(s.uniforms, u); s.vertexShader = s.vertexShader.replace('#include <common>', `${D}#include <common>\n${VERT}`).replace('#include <uv_vertex>', far ? '' : '#include <uv_vertex>').replace('#include <begin_vertex>', '').replace(first, `vec3 transformed, objectNormal; body_(transformed, objectNormal);${far ? ' vMapUv = fuv_;' : ''}`); };
-  const m = wire(new THREE.MeshStandardMaterial({ map: u.map_.value, roughness: .85, metalness: 0, side: THREE.DoubleSide, alphaTest: .45, alphaToCoverage: !far, ...(far ? {} : { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }) }) /* soft hair edges, while the picture itself stays opaque */, (s) => {
-    hook(s, '#include <beginnormal_vertex>');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `${u.uFaceMap ? '#define PAIR\nuniform sampler2D uFaceMap;\n' : ''}#include <common>\nvarying vec4 vCloth, vPart; varying vec3 vSkin;`).replace('#include <map_fragment>', `${PAINT}
-    vec3 c_ = tx_.rgb ${far ? '' : '/ mix(1., vPart.z, m_)'}; float y_ = max(dot(c_, vec3(.2126, .7152, .0722)), 0.); c_ = mix(c_, vCloth.rgb * pow(min(y_ / vPart.w, 5.), .82), m_ * own_) * mix(vec3(1.), vSkin, s_); diffuseColor.rgb = c_ * mix(${far ? '.75' : '.45'}, 1., vPart.y); }
-  else diffuseColor.rgb = z_ == 6 ? vec3(.02, .025, .03) : vCloth.rgb;`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = z_ > 4 ? (z_ == 9 ? .1 : z_ < 7 || z_ == 13 ? .3 : .82) : z_ == 4 ? .6 : z_ == 3 ? .6 : z_ == 0 ? mix(.56, .7, m_) : mix(.62, .92, m_);').replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nif (z_ == 4) normal = normalize(vNormal); { vec3 e_ = normalize(vViewPosition); normal = normalize(normal + e_ * max(0., .12 - dot(normal, e_))); }').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vec3(1., .78, .5) * lit_ * uNight * 1.1; if (z_ == 6) totalEmissiveRadiance += vec3(.35, .42, .5) * (.25 + uNight);');
-  }, 'crowd_' + kind + (u.uFaceMap ? '2' : '')); if (!far) return { m };
-  const d = new THREE.MeshDepthMaterial({ map: u.map_.value, side: THREE.DoubleSide, alphaTest: .45 }); d.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n//here'); hook(s, '//here'); s.vertexShader = s.vertexShader.replace('#define COARSE\n', ''); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vCloth, vPart;').replace('#include <map_fragment>', `${PAINT} }`); }; d.customProgramCacheKey = () => 'crowdShade'; return { m, d };
-}
+import { crowdMaterial, softMaterial } from './crowd_tsl.js';
+const material = (kind, defs, u) => ({ m: crowdMaterial(kind, defs, u, HATS) });
 // ---- who wears what
 const lin = (h) => { const c = new THREE.Color(h); return [c.r, c.g, c.b]; }, pack = (c, k = 1) => 1 + c.reduce((a, x) => a * 256 + Math.min(255, Math.max(0, Math.round(Math.sqrt(x / k) * 255))), 0) | 0, L = (s) => s.split(' ').map((h) => lin('#' + h)), lum = (c) => c[0] * .2126 + c[1] * .7152 + c[2] * .0722;
 const TOPS = { f: L('e4e0d6 cfc6b4 24272c 2b3548 63303a 75836f a3b2c0 bd9d94 85888c ab8450 56667a 4c5846 8f5644 d5d8da 3b3f46 6f8ca3'), m: L('e2dfd8 24272c 2a3446 57616e 84888c 48533f 6a7c91 7f684f 58302f aeb4b8 39475b c0b6a3 33363b 8d9aa6') }, LOWS = L('2a374d 394b66 566880 22252b 1c1d20 857861 a1957c 56554f 3d433b 6d7078 2f3f58'), SHOES = L('1b1a1a 382a21 583d2a cfccc5 827e78 2a2f38 e3e1dc 1f1f21'), HAIR = L('130f0d 1f1611 2c1f17 3f2d1f 563f2a 75593a 9a7d53 54301f'), GREY = L('77746f 98958f b6b3ad 5f5c58'), HATCOL = { cap: L('1f2329 2b3548 d8d4ca 5a2d2d 4b5644 7d7f82 8a7a62'), sunhat: L('c9b083 d9c8a4 bfa77c e6dfcf 3a3a3d'), helmet: L('dcdcd8 24272b 3c4a5c 8c2f2b 6f7b74') }, BAGCOL = L('22252a 2f3b4c 5a4632 7a5a3a 4a5546 8a8d90 6b2f30 a68d67 b7b0a2'), SACK = L('c9b48f e6e4de b99b6c 6f8f8a c7ccd0');
@@ -87,8 +31,8 @@ export class Crowd {
     const bt = new THREE.DataTexture(data, W, rows, THREE.RGBAFormat, THREE.HalfFloatType); bt.needsUpdate = true; this.uBones = { value: bt }; this.defs = { bones: NB, rows, hand: bin.hand };
     // the far mesh: corners of every kind in one texture, four rows a kind
     const NK = this.NK = bin.total + bin.pairs.length, F = this.F = 1536; this.corners = new Float32Array(F * NK * 4 * 4); this.uCorners = { value: new THREE.DataTexture(this.corners, F, NK * 4, THREE.RGBAFormat, THREE.FloatType) }; const ft = this.texture(far); this.used = 0;
-    const m = material('far', this.defs, { uBones: this.uBones, uCorners: this.uCorners, map_: { value: ft }, uGain: { value: new THREE.Vector4(1, 1, 1, 1) } }); this.farPool = this.pool({ position: new THREE.BufferAttribute(Float32Array.from({ length: F * 3 }, (_, i) => (i % 3 ? 0 : i / 3)), 3), normal: new THREE.BufferAttribute(new Float32Array(F * 3), 3) }, Math.ceil(NFAR * Math.min(1, .3 + this.q * .7)), m.m); this.view = new THREE.Matrix4(); this.lens = [9, 9]; this.look_ = (r, s, c) => { if (!c.isPerspectiveCamera || r.getRenderTarget()?.isWebGLCubeRenderTarget) return; this.view.copy(c.matrixWorldInverse); const e = c.projectionMatrix.elements; this.lens = [1 / e[0], 1 / e[5]]; }; this.farPool.o.onBeforeRender = this.look_; this.shade = this.pool({ position: this.farPool.o.geometry.attributes.position, normal: this.farPool.o.geometry.attributes.normal }, NSHADE, m.m); { const o = this.shade.o; o.customDepthMaterial = m.d; o.castShadow = true; o.receiveShadow = false; o.onBeforeRender = () => { o.count = 0; }; o.onBeforeShadow = () => { o.count = this.shade.n; }; } // drawn into the shadow map only
-    const bg = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), bm = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -8, vertexShader: 'varying vec2 q; void main() { q = uv * 2. - 1.; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.); }', fragmentShader: 'varying vec2 q; void main() { float d = length(q); gl_FragColor = vec4(0., 0., 0., .62 * pow(max(1. - d, 0.), 1.4)); }' });
+    const m = material('far', this.defs, { uBones: this.uBones, uCorners: this.uCorners, map_: { value: ft }, uGain: { value: new THREE.Vector4(1, 1, 1, 1) } }); this.farPool = this.pool({ position: new THREE.BufferAttribute(Float32Array.from({ length: F * 3 }, (_, i) => (i % 3 ? 0 : i / 3)), 3), normal: new THREE.BufferAttribute(new Float32Array(F * 3), 3) }, Math.ceil(NFAR * Math.min(1, .3 + this.q * .7)), m.m); this.view = new THREE.Matrix4(); this.lens = [9, 9]; this.look_ = (r, s, c) => { if (!c.isPerspectiveCamera || r.getRenderTarget()?.isCubeRenderTarget) return; this.view.copy(c.matrixWorldInverse); const e = c.projectionMatrix.elements; this.lens = [1 / e[0], 1 / e[5]]; }; this.farPool.o.onBeforeRender = this.look_; this.shade = this.pool({ position: this.farPool.o.geometry.attributes.position, normal: this.farPool.o.geometry.attributes.normal }, NSHADE, m.m); { const o = this.shade.o; o.castShadow = true; o.receiveShadow = false; o.onBeforeRender = () => { o.count = 0; }; o.onBeforeShadow = () => { o.count = this.shade.n; }; } // drawn into the shadow map only
+    const bg = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), bm = softMaterial();
     this.soft = new THREE.InstancedMesh(bg, bm, 60); this.soft.frustumCulled = false; this.soft.matrixAutoUpdate = false; this.soft.count = 0; this.soft.renderOrder = 1; this.scene.add(this.soft); // the soft dark spot where shoes meet the ground
     this.base_ = []; this.pairs = bin.pairs; await this.admit(bin); this.ready = true; note('ready'); await this.dress(bin.people); note('12 near'); if (this.all) { const more = await openFile(await fetchPacked(this.base + 'people2.json')); await this.admit(more); await this.dress(more.people); } this.complete = true; note('all'); return this;
   }
@@ -110,8 +54,8 @@ export class Crowd {
     const join = (l) => { const parts = [[p.body, 'b'], [p.head, 'h']].map(([w, s]) => [this.base_[w].buf, `${w}_${l}${s}`]).filter(([b, q]) => b[q + 'i']), n = parts.reduce((a, [b, q]) => a + b[q + 'p'].length / 4, 0), cat = (s, C, k) => { const o = new C(n * k); let at = 0; for (const [b, q] of parts) { o.set(b[q + s], at); at += b[q + s].length; } return o; }, ix = []; let o = 0; for (const [b, q] of parts) { for (const i of b[q + 'i']) ix.push(i + o); o += b[q + 'p'].length / 4; } const A = (a, s, norm) => new THREE.BufferAttribute(a, s, norm), P = A(cat('p', Int16Array, 4), 4, true), N = A(cat('n', Int8Array, 4), 4, true); return { position: P, aP: P, normal: N, aN: N, uv: A(cat('t', Uint16Array, 2), 2, true), aJ: A(cat('j', Uint8Array, 4), 4, false), aW: A(cat('w', Uint8Array, 4), 4, true), index: A(new Uint16Array(ix), 1, false) }; };
     p.pools = LODS.map(([, cap], l) => this.pool(join(l), Math.max(4, Math.ceil(cap * Math.min(1, this.q))), m)); p.open = this.open = Math.max(this.open + 1, this.warm + 2); }
   pool(att, cap, mat) {
-    const g = new THREE.BufferGeometry(), I = () => new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4), a = [I(), I(), I(), I()]; for (const [k, v] of Object.entries(att)) if (k === 'index') g.setIndex(v); else g.setAttribute(k, v); ['aA', 'aB', 'aC', 'aD'].forEach((n, i) => g.setAttribute(n, a[i]));
-    const o = new THREE.InstancedMesh(g, mat, cap); o.frustumCulled = false; o.castShadow = false; o.receiveShadow = true; o.matrixAutoUpdate = false; o.count = 0; o.visible = false; this.scene.add(o); return { o, a, n: 0, cap };
+    const g = new THREE.BufferGeometry(), buf = new THREE.InstancedInterleavedBuffer(new Float32Array(cap * 16), 16), a = [0, 4, 8, 12].map((o) => new THREE.InterleavedBufferAttribute(buf, 4, o)); for (const [k, v] of Object.entries(att)) if (k === 'index') g.setIndex(v); else g.setAttribute(k, v); ['aA', 'aB', 'aC', 'aD'].forEach((n, i) => g.setAttribute(n, a[i])); // one buffer for the four: WebGPU allows eight vertex buffers
+    const o = new THREE.InstancedMesh(g, mat, cap); o.frustumCulled = false; o.castShadow = false; o.receiveShadow = true; o.matrixAutoUpdate = false; o.count = 0; o.visible = false; this.scene.add(o); return { o, a, buf, n: 0, cap };
   }
   meshes() { return this.ready ? [this.farPool.o, this.shade.o, this.soft, ...this.people.flatMap((p) => p.pools?.map((l) => l.o) ?? [])] : []; }
   /** Size, colours, bags and hats that go with a seed. */
@@ -144,14 +88,14 @@ export class Crowd {
     const take = (e) => { const d = Math.hypot(e[0] - E.x, e[1] + 1 - E.y, e[2] - E.z); if (d < (e[4].mat && !e[4].inside ? 185 : FAR)) { const o = e[4]; if (o.key !== undefined) { const p = this.person(o.key, e[0], e[2], o.want); o.who = p.who; o.seed = p.seed; o.look = p.look; } near.push([d, e]); } }; this.list.forEach(take); for (const l of this.kept.values()) l.forEach(take); near.sort((a, b) => a[0] - b[0]); // the nearest get the good places
     let n = 0; for (const [d, [x, y, z, yaw, o]] of near) { if (d > 34 || n >= 60) break; if (o.mat || o.inside) continue; const G = this.ground, sit = o.move === 'sit' || o.move === 'sit2', fz = sit ? .3 : 0, X_ = x + Math.sin(yaw) * fz, Z_ = z - Math.cos(yaw) * fz, sx = G ? (G(X_ + .3, Z_) - G(X_ - .3, Z_)) / .6 : 0, sz = G ? (G(X_, Z_ + .3) - G(X_, Z_ - .3)) / .6 : 0; Q.setFromUnitVectors(UP, X.set(-sx, 1, -sz).normalize()).multiply(T.setFromAxisAngle(UP, -yaw)); M.compose(X.set(X_, y + .012, Z_), Q, S.set(sit ? .9 : .78, 1, sit ? 1.1 : .66)).toArray(this.soft.instanceMatrix.array, n++ * 16); } this.soft.count = n; this.soft.visible = n > 0; this.soft.instanceMatrix.needsUpdate = true;
     for (const [d, e] of near) { const D = e[4].mat ? INSIDE : [LODS[0][0], LODS[1][0]]; this.draw(e, d < D[0] * k ? 0 : d < D[1] * k ? 1 : 2, d < 46 && !e[4].inside); }
-    const send = (l) => { l.o.count = l.n; l.o.visible = l.n > 0 || l === this.farPool; /* that one keeps an eye on the camera */ if (!l.n) return; for (const [a, s] of [[l.o.instanceMatrix, 16], ...l.a.map((q) => [q, 4])]) { a.clearUpdateRanges(); a.addUpdateRange(0, l.n * s); a.needsUpdate = true; } }; for (const p of this.people) if (p.pools) p.pools.forEach(send); send(this.farPool); send(this.shade);
+    const send = (l) => { l.o.count = l.n; l.o.visible = l.n > 0 || l === this.farPool; /* that one keeps an eye on the camera */ if (!l.n) return; for (const a of [l.o.instanceMatrix, l.buf]) { a.clearUpdateRanges(); a.addUpdateRange(0, l.n * 16); a.needsUpdate = true; } }; for (const p of this.people) if (p.pools) p.pools.forEach(send); send(this.farPool); send(this.shade);
   }
   row(P, move, phase, speed) { const m = P.moves[move] ?? P.moves.idle, u = phase + (move === 'walk' ? speed / (m.speed * m.dur) : speed / m.dur) * env.uTime.value, f = (u - Math.floor(u)) * m.n, i = Math.floor(f) % m.n; return [P.row + m.at + i, P.row + m.at + (i + 1) % m.n, f - Math.floor(f)]; }
   draw([x, y, z, yaw, o], lod, cast) {
     const seed = o.seed ?? 0, who = o.who ?? this.who(seed), P = this.people[who]; if (!P) return; let l = this.farPool; if (P.pools && this.warm >= P.open) while (lod < 2) { if (P.pools[lod].n < P.pools[lod].cap) { l = P.pools[lod]; break; } lod++; }
     const L = o.look ?? this.look(who, seed), s = o.scale ?? L.scale, wd = o.wide ?? L.wide, w = s * wd, move = o.move ?? 'walk', [a, b, f] = this.row(P, move, o.phase ?? 0, o.speed ?? (move === 'walk' || move.startsWith('bike') ? 0 : 1)), mix = o.from ? o.mix ?? 0 : 0, r0 = mix ? this.row(P, o.from, o.fromPhase ?? 0, o.from === 'walk' || o.from.startsWith('bike') ? 0 : 1)[0] : 0; let g = L.gear; if (o.bare) g &= ~BAGS; if (o.gear !== undefined) g = o.gear; if (this.dark) g &= ~(GEAR.glasses | GEAR.sunhat); if (move === 'phone') g |= GEAR.phone; if (o.inside) g = (g & ~GEAR.sunhat) | o.inside; const hat = g & GEAR.helmet ? L.helmet : L.hat;
     if (o.mat) M.copy(o.mat).scale(S.set(wd, 1, wd)); else M.compose(X.set(x, y + (STAND.has(move) ? P.lift * s : 0), z), Q.setFromAxisAngle(UP, -yaw), S.set(w, s, w));
-    const put = (l) => { if (l.n >= l.cap) return; const i = l.n++, j = i * 4; M.toArray(l.o.instanceMatrix.array, i * 16); const [A, B, C, D] = l.a.map((q) => q.array); A[j] = a; A[j + 1] = b; A[j + 2] = f; A[j + 3] = mix; B[j] = r0; B[j + 1] = g; B[j + 2] = L.fat; B[j + 3] = who; C[j] = L.top; C[j + 1] = L.low; C[j + 2] = L.shoe; C[j + 3] = L.bag; D[j] = L.hair; D[j + 1] = L.skin; D[j + 2] = hat; D[j + 3] = L.sack; }; put(l); if (cast) put(this.shade);
+    const put = (l) => { if (l.n >= l.cap) return; const i = l.n++, j = i * 16, Z = l.buf.array; M.toArray(l.o.instanceMatrix.array, j); Z[j] = a; Z[j + 1] = b; Z[j + 2] = f; Z[j + 3] = mix; Z[j + 4] = r0; Z[j + 5] = g; Z[j + 6] = L.fat; Z[j + 7] = who; Z[j + 8] = L.top; Z[j + 9] = L.low; Z[j + 10] = L.shoe; Z[j + 11] = L.bag; Z[j + 12] = L.hair; Z[j + 13] = L.skin; Z[j + 14] = hat; Z[j + 15] = L.sack; }; put(l); if (cast) put(this.shade);
   }
   who(seed) { return Math.abs(Math.imul(seed | 0, 2654435761) >>> 8) % this.people.length; }
 }

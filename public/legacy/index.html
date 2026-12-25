@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>(WebGL legacy) Bike Jikiaze – ride a bicycle around Jikia House, Tbilisi</title>
+<meta name="description" content="A free 3D cycling game in your browser. Ride around the Jikia House complex in Saburtalo, Tbilisi: find nine places, race a timed lap, change the time of day and make it rain. Works on phone and desktop.">
+<meta name="keywords" content="Bike Jikiaze, Jikia House, Tbilisi, Saburtalo, bicycle game, cycling game, 3D browser game, three.js, open world">
+<meta name="robots" content="index,follow">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Bike Jikiaze">
+<meta property="og:title" content="Bike Jikiaze – ride a bicycle around Jikia House, Tbilisi">
+<meta property="og:description" content="A free 3D cycling game in your browser. Find nine places, race a timed lap, change the time of day and make it rain.">
+<meta property="og:image" content="/og-image.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Bike Jikiaze: a bicycle on a brick-red card with the game title">
+<meta property="og:locale" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Bike Jikiaze – ride a bicycle around Jikia House, Tbilisi">
+<meta name="twitter:description" content="A free 3D cycling game in your browser. Find nine places, race a timed lap, change the time of day and make it rain.">
+<meta name="twitter:image" content="/og-image.jpg">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<meta name="apple-mobile-web-app-title" content="Jikiaze">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoGame","name":"Bike Jikiaze","description":"A free 3D cycling game in your browser. Ride around the Jikia House complex in Saburtalo, Tbilisi: find nine places, race a timed lap, change the time of day and make it rain.","genre":["Cycling","Open world","Sandbox"],"gamePlatform":["Web browser"],"applicationCategory":"Game","operatingSystem":"Any","playMode":"SinglePlayer","image":"/og-image.jpg","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"contentLocation":{"@type":"Place","name":"Jikia House, Saburtalo, Tbilisi, Georgia"}}</script>
+<meta name="claude:search" content="Bike Jikiaze is a 3D browser game: ride a bicycle around the Jikia House residential complex in Saburtalo, Tbilisi. Brick blocks with cream bands, balconies, courtyards, parked cars, yard dogs and pigeons, laid out from OpenStreetMap. Find nine places, race a timed lap, change the clock from morning to night, and make it rain. Similar to Bike Around NYC, an open-world cycling sandbox.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#b04a2c">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Georgian:wdth,wght@75..100,400..900&display=swap">
+<script type="importmap">{"imports":{"three":"/vendor/three/three.module.js","three/addons/":"/vendor/three/addons/","fflate":"/vendor/fflate.js","meshoptimizer/decoder":"/vendor/meshopt_decoder.js"}}</script>
+<style>
+:root{color-scheme:dark;--brick:#b04a2c;--cream:#f3eada;--coal:#1f2124;--amber:#f0a52a}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;overflow:hidden;background:#d9b98d;color:var(--cream);font:16px/1.45 "Noto Sans Georgian",system-ui,sans-serif;overscroll-behavior:none;touch-action:manipulation;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;-webkit-text-size-adjust:100%}
+#view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+button{font:inherit;font-weight:700;color:inherit;border:0;cursor:pointer;min-height:44px;border-radius:6px;padding:10px 18px;background:var(--coal);touch-action:manipulation}
+button:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+[hidden]{display:none!important}
+#start{position:fixed;left:0;bottom:0;width:min(560px,100%);padding:30px max(28px,env(safe-area-inset-left)) max(28px,env(safe-area-inset-bottom));background:var(--brick);opacity:.995;transition:transform .6s ease,opacity .4s}
+#start h1{font-size:clamp(48px,11vw,84px);line-height:1;font-weight:900;font-stretch:75%;letter-spacing:-.02em}
+#start p{margin:14px 0 20px;max-width:42ch;font-size:17px}
+#start .row{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+#go{background:var(--cream);color:var(--coal);font-size:20px;padding:13px 34px}
+#go:disabled{opacity:.45;cursor:progress}
+#start small{display:block;margin-top:18px;font-size:13px;color:#f7dccf}#start small a{color:inherit}
+.riding #start{transform:translateY(105%);opacity:0;pointer-events:none;visibility:hidden;transition:transform .6s,opacity .4s,visibility 0s .6s}
+#hud{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .5s}.riding #hud{opacity:1}#hud button,#hud #pad{pointer-events:auto}
+body:not(.riding) #hud button{visibility:hidden}
+#mm{position:absolute;right:max(18px,env(safe-area-inset-right));bottom:max(18px,env(safe-area-inset-bottom));width:168px;height:168px;border-radius:50%;border:4px solid var(--coal);background:var(--coal)}
+#sp{position:absolute;left:max(20px,env(safe-area-inset-left));bottom:max(16px,env(safe-area-inset-bottom));background:var(--coal);border-radius:8px;padding:8px 16px 10px;line-height:1}#kmh{font-size:44px;font-weight:900;font-stretch:75%;font-variant-numeric:tabular-nums}#sp span{font-size:14px}
+#sp small{display:block;font-size:13px;margin-top:5px;min-height:1em}#sp i{font-style:normal}#near{position:absolute;left:50%;bottom:max(20px,env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--coal);border-radius:8px;padding:9px 18px;text-align:center;max-width:46vw}#near b{display:block;font-size:18px;line-height:1.25}#near span{font-size:14px;color:#d5cbbb}
+#top{position:absolute;top:max(14px,env(safe-area-inset-top));left:max(16px,env(safe-area-inset-left));display:flex;gap:10px;align-items:center}
+#top output,#lapt{background:var(--coal);border-radius:6px;padding:10px 14px;font-weight:700;font-variant-numeric:tabular-nums}#n{color:var(--amber)}
+#toast{position:absolute;top:18%;left:50%;transform:translate(-50%,-14px);background:var(--cream);color:var(--coal);border-radius:8px;padding:14px 24px;text-align:center;opacity:0;transition:.35s;width:max-content;max-width:88vw}#toast.on{opacity:1;transform:translate(-50%,0)}#toast b{display:block;font-size:24px;font-weight:900;line-height:1.2}
+#pad,#bell{display:none}
+#panel{position:fixed;top:0;right:0;bottom:0;width:min(400px,100%);background:var(--coal);padding:max(22px,env(safe-area-inset-top)) 24px 30px;overflow-y:auto;z-index:3}
+#panel h2{font-size:22px;margin:22px 0 10px;font-weight:900}#panel h2:first-of-type{margin-top:0}#panel p{font-size:15px;margin-top:8px;color:#d5cbbb}#panel a{color:var(--amber)}
+#panel .g{display:flex;gap:8px;flex-wrap:wrap}#panel button{background:#3a3d42}#panel button[aria-pressed=true]{background:var(--amber);color:var(--coal)}#panel #lapb{background:var(--brick)}#close{float:right}
+#places{list-style:none;padding:0}#places li{display:flex;flex-direction:column;padding:7px 0 7px 26px;position:relative;line-height:1.3}#places li::before{content:"";position:absolute;left:0;top:11px;width:13px;height:13px;border-radius:50%;border:3px solid var(--amber)}#places li.done::before{background:var(--amber)}#places span{font-size:14px;color:#d5cbbb}
+body:not(.riding) #hud *{pointer-events:none!important}
+#splash{position:fixed;inset:0;background:#d9b98d url(/splash.jpg) center/cover no-repeat;transition:opacity .9s ease;z-index:1}.ready #splash{opacity:0;pointer-events:none;visibility:hidden;transition:opacity .9s ease,visibility 0s .9s}#start,#load,#prog{z-index:2}
+#load{position:fixed;right:20px;top:20px;background:var(--coal);padding:12px 18px;border-radius:6px;font-weight:700;max-width:80vw}
+#prog{position:fixed;left:0;right:0;top:0;height:6px;background:rgba(31,33,36,.35)}#bar{display:block;height:100%;width:0;background:var(--brick);transition:width .4s}
+#panel input[type=range]{width:100%;height:44px;accent-color:var(--amber)}
+@media(pointer:coarse){#near{bottom:auto;top:max(78px,calc(env(safe-area-inset-top) + 70px));left:16px;transform:none;max-width:56vw;text-align:left}#pad,#bell{display:block;position:absolute;pointer-events:auto}#pad{left:max(20px,env(safe-area-inset-left));bottom:max(24px,env(safe-area-inset-bottom));width:140px;height:140px;border-radius:50%;background:rgba(31,33,36,.55);border:3px solid var(--cream);touch-action:none}#nub{position:absolute;left:43px;top:43px;width:48px;height:48px;border-radius:50%;background:var(--cream)}#bell{right:max(24px,env(safe-area-inset-right));bottom:max(44px,env(safe-area-inset-bottom));width:84px;height:84px;border-radius:50%;background:var(--amber);color:var(--coal);padding:0}#mm{width:112px;height:112px;bottom:auto;top:max(68px,calc(env(safe-area-inset-top) + 60px))}#sp{left:auto;right:max(16px,env(safe-area-inset-right));bottom:auto;top:max(192px,calc(env(safe-area-inset-top) + 184px));padding:6px 12px 8px}#kmh{font-size:28px}.keys{display:none}}
+@media(max-width:560px){#top{gap:6px}#top button{padding:10px 12px}#start{padding:22px 20px max(22px,env(safe-area-inset-bottom))}#start p{margin:10px 0 16px;font-size:16px}#toast{top:27%}#toast b{font-size:20px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="view" aria-label="3D view of the Jikia House yard"></canvas>
+<div id="splash" aria-hidden="true"></div>
+<section id="start">
+<h1>ჯიქიაზე</h1>
+<p>Ride a bike around “Sheni Sakhli” on Jikia, block by block: the shops on the inner street, the park, the courtyards and the dogs.</p>
+<div class="row"><button id="go" disabled>Ride</button><span class="keys">W A S D or arrow keys</span></div>
+<small>Layout traced from <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a> (ODbL). Unofficial fan project.</small>
+</section>
+<div id="hud">
+<div id="top"><button id="menu">Menu</button><button id="camb">Camera</button><output id="n" aria-label="Places found">0 / 9</output><div id="lapt" hidden>0:00.0</div></div>
+<div id="sp"><b id="kmh">0</b> <span>km/h</span><small><i id="alt"></i> <i id="grade"></i></small></div>
+<div id="near" hidden><b></b><span></span></div>
+<canvas id="mm" width="336" height="336" aria-label="Map"></canvas>
+<div id="pad"><div id="nub"></div></div><button id="bell">Bell</button>
+<div id="toast" role="status"></div>
+</div>
+<aside id="panel" hidden>
+<button id="close">Close</button>
+<h2>Ride</h2>
+<div class="g"><button id="lapb">Timed lap</button><button id="home">Back to start</button><button id="snd" aria-pressed="true">Sound on</button></div>
+<h2>Time of day</h2>
+<div class="g"><button data-time="morning">Morning</button><button data-time="noon">Noon</button><button data-time="gold">Golden hour</button><button data-time="dusk">Dusk</button><button data-time="night">Night</button></div>
+<label for="hour" style="display:block;margin-top:12px">Clock: <b id="clock"></b></label><input id="hour" type="range" min="6" max="23.9" step="0.1">
+<h2>Weather</h2>
+<div class="g"><button id="dry" aria-pressed="true">Clear</button><button id="rain" aria-pressed="false">Rain</button></div>
+<h2>Detail</h2>
+<div class="g"><button data-detail="full">Full</button><button data-detail="light">Light</button></div>
+<p>Light is faster on older laptops and phones. Changing it reloads the page.</p>
+<h2>Places to find</h2>
+<ul id="places"></ul>
+<h2 class="keys">Keys</h2>
+<p class="keys">W A S D or arrows ride. Space rings the bell. C changes the camera, T the time, Q the weather, R returns to the start, drag to look around.</p>
+<h2>Controller</h2>
+<p>Left stick steers, R2 pedals, L2 brakes, right stick looks around. ✕ rings the bell, △ changes the camera, □ the time, ○ the weather, L1 returns to the start, Options opens this menu.</p>
+<h2>About this place</h2>
+<p>Buildings, streets, paths, courts and greenery follow OpenStreetMap map views, © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, ODbL 1.0; the traced layout is in js/data.js under the same licence. Business names and their places are from OpenStreetMap too, shown in plain lettering; their interiors are stand-ins. Ground heights follow NASA SRTM elevation data (2000), smoothed. Most building heights are estimates; people and cars are invented. Not connected to the developer.</p>
+<p>Renderer parts, bicycle and car models come from <a href="https://github.com/drcollect/bike-lisbon">Bike Lisbon</a> (MIT). People: Microsoft Rocketbox (MIT). Trees, plants, furniture and ground surfaces: Poly Haven and ambientCG (CC0). Notices are in lib/THIRD_PARTY.txt.</p>
+</aside>
+<div id="load" role="status">Loading…</div>
+<div id="prog"><i id="bar"></i></div>
+<script>for(const e of["gesturestart","gesturechange","gestureend","contextmenu"])addEventListener(e,x=>x.preventDefault());let lt=0;addEventListener("touchend",x=>{const n=Date.now();if(n-lt<350&&!x.target.closest("button,#panel,input"))x.preventDefault();lt=n},{passive:false});addEventListener("touchmove",x=>{if(!x.target.closest("#panel,#start,button"))x.preventDefault()},{passive:false})</script>
+<script type="module" src="/legacy/js/game.js"></script>
+</body>
+</html>

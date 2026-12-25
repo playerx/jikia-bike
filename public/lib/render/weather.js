@@ -1,20 +1,18 @@
-// Weather: fine, rain, mist. Rain falls, wets the streets and dries off again; mist lies on the river and the low streets, and comes by itself in the early morning.
+// Weather: fine, rain, mist. Rain falls, wets the streets and dries off again; mist lies on the river and the low streets, and comes by itself in the early morning. WebGPU edition.
 import * as THREE from 'three'; import { env } from './env.js'; import { clamp, damp, smooth } from '../util.js';
+import { Fn, uniform, attribute, float, vec2, vec3, vec4, mod, normalize, cross, length, max, min, dot, smoothstep, sin, varying, positionLocal, cameraProjectionMatrix, cameraViewMatrix, Loop, If } from 'three/tsl';
 const BOX = [26, 15, 26], NAMES = [['Fine weather', ''], ['Rain', 'Wet cobbles: brake early and cross the rails straight'], ['Morning mist', 'It lies on the river and climbs into the Baixa']];
 export class Weather {
   /** n = most drops at once. */
   constructor(scene, { n = 4200, kind = 0 } = {}) {
     this.kind = kind; this.rain = this.cover = kind === 1 ? 1 : 0; this.wet = this.rain; this.mist = kind === 2 ? 1 : 0; this.n = n; const g = new THREE.InstancedBufferGeometry(), s = new Float32Array(n * 4); let h = 91; const r = () => ((h = (Math.imul(h, 1664525) + 1013904223) >>> 0) / 4294967296);
     for (let i = 0; i < s.length; i++) s[i] = r(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); g.setAttribute('aS', new THREE.InstancedBufferAttribute(s, 4));
-    const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { uTime: env.uTime, uEye: env.uEye, uFogCol2: env.uFogCol2, uLampCol: env.uLampCol, uNight: env.uNight, uLamps: env.uLamps, uWind: { value: new THREE.Vector2(1.3, .5) }, uPx: { value: .0012 } },
-      vertexShader: `attribute vec4 aS; uniform float uTime, uPx; uniform vec3 uEye; uniform vec2 uWind; varying float vA, vU; varying vec3 vP;
-        void main() { vec3 B = vec3(${BOX.map((v) => v.toFixed(1)).join()}), v = vec3(uWind.x, -8.6 - 1.6 * aS.w, uWind.y), p = mod(aS.xyz * B + v * uTime - uEye, B) - B * .5; p.y += 2.; vec3 d = normalize(v), e = normalize(p), s = normalize(cross(d, e)); float r = length(p);
-          p += -d * position.y * (.34 + .22 * aS.w) + s * position.x * max(.0020, r * uPx * .62); vP = p + uEye; vU = position.y; vA = smoothstep(.5, 1.6, r) * (1. - smoothstep(8., 13., r)) * min(1., .0032 / max(r * uPx, .0016)); gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.); }`,
-      fragmentShader: `uniform vec3 uFogCol2, uLampCol; uniform float uNight; uniform vec4 uLamps[${env.uLamps.value.length}]; varying float vA, vU; varying vec3 vP;
-        void main() { vec3 c = uFogCol2 * 1.25 + .03; if (uNight > .02) for (int i = 0; i < 4; i++) { vec3 d = uLamps[i].xyz - vP; c += uLampCol * uLamps[i].w * uNight * .5 / (1.5 + dot(d, d)); } gl_FragColor = vec4(c, vA * .52 * sin(vU * 3.1416));
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-        }` });
+    const uWind = uniform(new THREE.Vector2(1.3, .5)), uPx = uniform(.0012), m = new THREE.NodeMaterial(); m.transparent = true; m.depthWrite = false; m.side = THREE.DoubleSide; m.fog = false; m.name = 'rain';
+    const V = Fn(() => { const aS = attribute('aS', 'vec4'), B = vec3(...BOX), v = vec3(uWind.x, aS.w.mul(-1.6).sub(8.6), uWind.y), p = mod(aS.xyz.mul(B).add(v.mul(env.uTime)).sub(env.uEye), B).sub(B.mul(.5)).add(vec3(0, 2, 0)).toVar(), d = normalize(v), e = normalize(p), s = normalize(cross(d, e)), r = length(p);
+      p.addAssign(d.negate().mul(positionLocal.y).mul(aS.w.mul(.22).add(.34)).add(s.mul(positionLocal.x).mul(max(.0020, r.mul(uPx).mul(.62))))); const vA = smoothstep(.5, 1.6, r).mul(smoothstep(8, 13, r).oneMinus()).mul(min(1, float(.0032).div(max(r.mul(uPx), .0016)))); return vec4(p.add(env.uEye), vA); })();
+    const vPA = varying(V), vU = varying(positionLocal.y), vP = vPA.xyz;
+    m.vertexNode = cameraProjectionMatrix.mul(cameraViewMatrix.mul(vec4(vP, 1)));
+    m.fragmentNode = Fn(() => { const c = env.uFogCol2.mul(1.25).add(.03).toVar(); If(env.uNight.greaterThan(.02), () => { Loop(4, ({ i }) => { const L = env.uLamps.element(i), d = L.xyz.sub(vP); c.addAssign(env.uLampCol.mul(L.w).mul(env.uNight).mul(.5).div(dot(d, d).add(1.5))); }); }); return vec4(c, vPA.w.mul(.52).mul(sin(vU.mul(3.1416)))); })();
     this.drops = new THREE.Mesh(g, m); this.drops.frustumCulled = false; this.drops.renderOrder = 6; this.drops.matrixAutoUpdate = false; g.instanceCount = 0; scene.add(this.drops);
   }
   next() { this.kind = (this.kind + 1) % 3; return NAMES[this.kind]; }

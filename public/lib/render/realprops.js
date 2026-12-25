@@ -1,15 +1,16 @@
-// Real props and trees, made by tools/bake_props.mjs from Poly Haven models (CC0). Loads public/props once and gives back geometry with materials.
+// Real props and trees, made by tools/bake_props.mjs from Poly Haven models (CC0). Loads public/props once and gives back geometry with materials. WebGPU edition (TSL).
 //   const R = await loadRealProps(renderer)
 //   R.<prop> = { near: { geometry, material }, far: { geometry, material }, size: [w, h, d] }      all props share one material
-//   R.trees.<kind> = { near: [{ wood, leaf }, { wood, leaf }], mid: [the same two], far: [{ geometry, material }, ...], size }   wood, leaf = { geometry, material, depth }
+//   R.trees.<kind> = { near: [{ wood, leaf }, { wood, leaf }], mid: [the same two], far: [{ geometry, material }, ...], size }   wood, leaf = { geometry, material }
 // Trees cross-fade by themselves (leaf clusters shrink away one by one, the wood of both stages stands together for that stretch, far cards are dithered): near ends and mid begins at FADE.near, mid ends and far begins at FADE.mid (metres from the eye). So the pools must overlap there.
 import * as THREE from 'three'; import { env, wire } from './env.js'; import { openFile, fetchPacked } from '../worldfile.js';
+import { Fn, If, property, varying, attribute, uniform, referenceAttribute, texture, textureSize, float, vec2, vec3, vec4, mix, max, min, dot, length, distance, pow, sqrt, normalize, cross, abs, fract, floor, sin, cos, clamp, smoothstep, select, step, sign, mod, atan, log2, dFdx, dFdy, uv, positionGeometry, positionLocal, positionWorld, positionView, positionViewDirection, normalView, normalViewGeometry, cameraViewMatrix, modelWorldMatrix, diffuseColor, roughness, screenCoordinate, BRDF_Lambert } from 'three/tsl';
 export const FADE = { near: [24, 31], mid: [78, 94] }, NEVER = 1e7, FAR_VIEWS = 8;
-const MOON = 'vec3(-.4518, .6225, .6426)'; // where sky.js puts the moon
+const MOON = vec3(-.4518, .6225, .6426); // where sky.js puts the moon
 
 async function pic(url, { srgb = false, crop, repeat = false, aniso = 8 } = {}, renderer) {
   const r = await fetch(url); if (!r.ok || !/image/.test(r.headers.get('content-type') ?? '')) throw new Error('missing ' + url); const o = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }, b = await r.blob(), m = crop ? await createImageBitmap(b, ...crop, o) : await createImageBitmap(b, o);
-  const t = new THREE.Texture(m); t.flipY = false; t.premultiplyAlpha = false; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = Math.min(aniso, renderer?.capabilities.getMaxAnisotropy() ?? 1); if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping; t.onUpdate = () => { t.image.close?.(); t.onUpdate = null; }; t.needsUpdate = true; renderer?.initTexture(t); return t;
+  const t = new THREE.Texture(m); t.flipY = false; t.premultiplyAlpha = false; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = Math.min(aniso, renderer?.getMaxAnisotropy?.() ?? 4); if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping; t.needsUpdate = true; renderer?.initTexture(t); return t; // the bitmap stays open: the WebGPU backend reads it again later
 }
 function geometryOf(d, e) { // slice one mesh out of the shared buffers
   const g = new THREE.BufferGeometry(), a = d.buf, v = e.v0, n = e.nv, P = new Float32Array(n * 3), k = e.s / 32767; for (let i = 0; i < n; i++) for (let q = 0; q < 3; q++) P[i * 3 + q] = a.p[(v + i) * 4 + q] * k + e.o[q];
@@ -20,95 +21,94 @@ function geometryOf(d, e) { // slice one mesh out of the shared buffers
 // ------------------------------------------------------------------------------------------ shaders
 /* Shared by every tree part: which stage shows at this distance, wind, and the light that reaches a point inside the crown.
    uFade = comes in from x to y, goes out from z to w. uCrown = centre and radius of the crown in the model's space. */
-const TREE_V = /* glsl */`uniform vec4 uFade, uCrown; uniform float uTall;
-#ifndef LAMPS_IN
-uniform float uTime; uniform vec3 uSun, uEye;
-#endif
-vec3 org() { return (modelMatrix * instanceMatrix[3]).xyz; } float sizeOf() { return length(instanceMatrix[1].xyz); }
-vec3 sway(vec3 p, vec3 o) { float k = smoothstep(.12, 1., p.y / uTall), g = .65 + .45 * sin(uTime * .37 + o.x * .045 + o.z * .03); vec2 d = vec2(sin(uTime * 1.15 + o.x) + .5 * sin(uTime * 2.6 + p.z * .7 + o.z), .8 * cos(uTime * .95 + o.z) + .5 * sin(uTime * 2.2 + p.x * .8)); return vec3(d.x, 0., d.y).xyz * k * g * uTall * .0042; }`;
-const LIT_V = /* glsl */`vec3 L_ = uSun.y > -.03 ? uSun : ${MOON}; vec3 o_ = org(); mat3 im_ = mat3(instanceMatrix); float s_ = sizeOf(); vec3 Lo_ = normalize(transpose(im_) * L_);`;
-const FADE_F = /* glsl */`varying vec2 vF; float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(.06711056, .00583715)))); }`;
-const FADE_CUT = 'if (vF.x < .999 || vF.y > .001) { float n_ = ign(gl_FragCoord.xy); if (n_ >= vF.x || n_ < vF.y) discard; }';
-const TINT_V = /* glsl */`vec3 vary(vec3 o) { vec2 q = fract(o.xz * vec2(.7123, .3719)); q = fract(q + dot(q, q.yx + 19.19)); return (.9 + .2 * q.x) * mix(vec3(1.07, 1., .86), vec3(.94, 1., 1.07), q.y); }`;
-const uni = (s, m) => { for (const [k, v] of Object.entries(m.userData.u)) s.uniforms[k] = v; for (const k of ['uTime', 'uSun', 'uEye']) s.uniforms[k] ??= env[k]; };
-const LEAF_LIGHT = /* glsl */`
-varying vec3 vLit; varying vec3 vTint; float gThrough, gGloss, gSolid = 0.; vec3 gLeaf; // vLit: sun, sky, gloss
-void RE_Direct_Leaf(const in IncidentLight dl, const in vec3 gp, const in vec3 gn, const in vec3 gv, const in vec3 gc, const in PhysicalMaterial m, inout ReflectedLight r) {
-  float nl = dot(gn, dl.direction), front = clamp(mix(nl * .72 + .28, nl, gSolid), 0., 1.), back = clamp(.42 - nl * .58, 0., 1.), thru = pow(clamp(-dot(gv, dl.direction), 0., 1.), 4.); vec3 c = dl.color * vLit.x;
-  r.directDiffuse += c * BRDF_Lambert(m.diffuseColor) * front; r.directDiffuse += c * BRDF_Lambert(gLeaf) * gThrough * (back * .62 + thru * 1.15);
-  ReflectedLight t = ReflectedLight(vec3(0.), vec3(0.), vec3(0.), vec3(0.)); RE_Direct_Physical(dl, gp, gn, gv, gc, m, t); r.directSpecular += t.directSpecular * vLit.x * gGloss;
+const uniforms = new WeakMap(), U = (u) => { let o = uniforms.get(u); if (!o) { o = {}; for (const [k, v] of Object.entries(u)) o[k] = uniform(v.value); uniforms.set(u, o); } return o; };
+/** The instance of a tree: its origin, axes and size, and small helpers in its frame. */
+function tree(u) {
+  const im = referenceAttribute('instanceMatrix', 'mat4'), c0 = im.element(0).xyz, c1 = im.element(1).xyz, c2 = im.element(2).xyz, org = modelWorldMatrix.mul(im.element(3)).xyz, size = length(c1);
+  const toW = (v) => c0.mul(v.x).add(c1.mul(v.y)).add(c2.mul(v.z)), toL = (v) => vec3(dot(c0, v), dot(c1, v), dot(c2, v)); // the instance's rotation, and its transpose
+  const sway = (p, o) => { const k = smoothstep(.12, 1, p.y.div(u.uTall)), g = sin(env.uTime.mul(.37).add(o.x.mul(.045)).add(o.z.mul(.03))).mul(.45).add(.65), d = vec2(sin(env.uTime.mul(1.15).add(o.x)).add(sin(env.uTime.mul(2.6).add(p.z.mul(.7)).add(o.z)).mul(.5)), cos(env.uTime.mul(.95).add(o.z)).mul(.8).add(sin(env.uTime.mul(2.2).add(p.x.mul(.8))).mul(.5))); return vec3(d.x, 0, d.y).mul(k).mul(g).mul(u.uTall).mul(.0042); };
+  const L = select(env.uSun.y.greaterThan(-.03), env.uSun, MOON), Lo = normalize(toL(L)), d = distance(env.uEye, org), fade = vec2(smoothstep(u.uFade.z, u.uFade.w, d).oneMinus(), smoothstep(u.uFade.x, u.uFade.y, d).oneMinus());
+  const vary = (o) => { const q0 = fract(o.xz.mul(vec2(.7123, .3719))), q = fract(q0.add(dot(q0, q0.yx.add(19.19)))); return mix(vec3(1.07, 1, .86), vec3(.94, 1, 1.07), q.y).mul(q.x.mul(.2).add(.9)); };
+  return { im, c0, c1, c2, org, size, toW, toL, sway, L, Lo, d, fade, vary };
 }
-#undef RE_Direct
-#define RE_Direct RE_Direct_Leaf`;
-const LEAF_AO = /* glsl */`{ float k_ = vLit.y; reflectedLight.indirectDiffuse *= k_; reflectedLight.indirectDiffuse += reflectedLight.indirectDiffuse * gThrough * .35 * gLeaf / max(diffuseColor.rgb, .02); reflectedLight.indirectSpecular *= k_ * k_ * gGloss * .7; }`;
 /** Colour of light that has gone through a leaf or petal: greens turn yellow-green, violets turn pinker. */
-const THROUGH = 'gLeaf = diffuseColor.rgb; { float g_ = smoothstep(.0, .06, gLeaf.g - gLeaf.b); gLeaf = mix(gLeaf * vec3(1.12, .98, 1.12) + vec3(.02, .012, .03), gLeaf * vec3(1.32, 1.18, .5) + vec3(.01, .012, 0.), g_); }';
+const through = (c) => { const g_ = smoothstep(0, .06, c.g.sub(c.b)); return mix(c.mul(vec3(1.12, .98, 1.12)).add(vec3(.02, .012, .03)), c.mul(vec3(1.32, 1.18, .5)).add(vec3(.01, .012, 0)), g_); };
+/** Leaves let the sun through: front and back are lit, and what the sun shines through glows. vLit = sun, sky, gloss. */
+function leafLighting(m, { vLit, gThrough, gGloss, gSolid, gLeaf }) {
+  m._direct = ({ lightDirection, lightColor, reflectedLight, ...rest }, builder, dir) => {
+    const nl = dot(normalView, lightDirection), front = clamp(mix(nl.mul(.72).add(.28), nl, gSolid), 0, 1), back = clamp(nl.mul(-.58).add(.42), 0, 1), thru = pow(clamp(dot(positionViewDirection, lightDirection).negate(), 0, 1), 4), c = lightColor.mul(vLit.x);
+    reflectedLight.directDiffuse.addAssign(c.mul(BRDF_Lambert({ diffuseColor: diffuseColor.rgb })).mul(front)); reflectedLight.directDiffuse.addAssign(c.mul(BRDF_Lambert({ diffuseColor: gLeaf })).mul(gThrough).mul(back.mul(.62).add(thru.mul(1.15))));
+    const t = { directDiffuse: vec3(0).toVar(), directSpecular: vec3(0).toVar(), indirectDiffuse: vec3(0).toVar(), indirectSpecular: vec3(0).toVar() }; dir({ lightDirection, lightColor, reflectedLight: t, ...rest }, builder); reflectedLight.directSpecular.addAssign(t.directSpecular.mul(vLit.x).mul(gGloss)); };
+  m._after = (c) => { const k_ = vLit.y, r = c.reflectedLight; r.indirectDiffuse.mulAssign(k_); r.indirectDiffuse.addAssign(r.indirectDiffuse.mul(gThrough).mul(.35).mul(gLeaf).div(max(diffuseColor.rgb, .02))); r.indirectSpecular.mulAssign(k_.mul(k_).mul(gGloss).mul(.7)); };
+}
+const lodOf = (g1, g2) => max(0, log2(max(dot(g1, g1), dot(g2, g2))).mul(.5));
+const CAST = (FADE.mid[0] + FADE.mid[1]) * .5; // the detailed stages throw shadows up to here, the cards from here
 
-function leafMaterial(tex, u) {
-  const m = new THREE.MeshStandardMaterial({ map: tex.leaf, alphaTest: .5, alphaToCoverage: true, side: THREE.DoubleSide, roughness: .62, metalness: 0 }); m.userData.u = u;
-  wire(m, (s) => { uni(s, m); s.uniforms.tNrm = { value: tex.leafN };
-    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nattribute vec4 aV, aT; varying vec3 vLit, vTint; varying vec2 vF; varying float vPh; uniform vec3 uLeaf; uniform float uSlim;\n${TREE_V}${TINT_V}`).replace('#include <begin_vertex>', `#include <begin_vertex>\n${LIT_V}
-      float d_ = distance(uEye, o_), ph_ = normal4.w; vPh = aT.a < .5 ? -1. : fract(ph_ * 7.31 + .5); /* below 0: solid bark of a palm trunk */ vF = vec2(1. - smoothstep(uFade.z, uFade.w, d_), 1. - smoothstep(uFade.x, uFade.y, d_)); vec3 nO_ = normalize(normal);
-      float lit_ = aV.x + aV.y * 1.5 * dot(nO_, Lo_); vLit = vec3(clamp(lit_ * 1.35, .02, 1.), aV.z, aV.w); vTint = aT.rgb * 2. * vary(o_) * mix(vec3(1.), uLeaf, aT.a);
-      if (d_ > uFade.w || d_ < uFade.x) transformed = vec3(0.); else { transformed += sway(position, o_); transformed += nO_ * sin(uTime * (3.2 + ph_) + ph_ * 21. + o_.x) * .012 * aT.a; }`).replace('#include <beginnormal_vertex>', 'vec4 normal4 = aN; vec3 objectNormal = normal;')
-      .replace('attribute vec4 aV, aT;', 'attribute vec4 aV, aT, aN;')
-      .replace('#include <shadowmap_vertex>', `#include <shadowmap_vertex>
-      #if defined(USE_SHADOWMAP) && NUM_SUN_LIGHT_SHADOWS > 0
-        { vec3 c_ = (modelMatrix * instanceMatrix * vec4(uCrown.xyz, 1.)).xyz, q_ = vSunShadowWorldPosition.xyz - c_; q_.y *= 1. - uSlim; float R_ = uCrown.w * s_, b_ = dot(q_, L_), h_ = b_ * b_ - dot(q_, q_) + R_ * R_; vSunShadowWorldPosition.xyz += L_ * clamp(h_ > 0. ? sqrt(h_) - b_ : 0., 0., 2. * R_) * .92; } // the crown's own shade is baked, so ask the shadow map from outside it
-      #endif`);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform sampler2D tNrm; varying vec2 vF; varying float vPh;`).replace('#include <lights_physical_pars_fragment>', `#include <lights_physical_pars_fragment>\n${LEAF_LIGHT}`)
-      .replace('#include <map_fragment>', `float in_ = clamp((1. - vF.y) * 1.6 - vPh * .6, 0., 1.), out_ = clamp(vF.x * 1.6 - vPh * .6, 0., 1.), keep_ = min(in_, out_); if (keep_ < .01) discard;
-      vec4 t_ = texture2D(map, vMapUv); vec3 px_ = dFdx(vWp), py_ = dFdy(vWp), gn_ = normalize(cross(px_, py_)); vec2 ux_ = dFdx(vMapUv), uy_ = dFdy(vMapUv); vec2 sz_ = vec2(textureSize(map, 0)); float lod_ = max(0., .5 * log2(max(dot(ux_ * sz_, ux_ * sz_), dot(uy_ * sz_, uy_ * sz_)))), eo_ = abs(dot(gn_, normalize(uEye - vWp)));
-      diffuseColor.a = t_.a * (1. + lod_ * .22) * smoothstep(.15, .44, eo_) * smoothstep(0., .8, keep_); if (vPh < 0.) { diffuseColor.a = 1.; gSolid = 1.; } diffuseColor.rgb = t_.rgb * vTint;`)
-      .replace('#include <normal_fragment_begin>', `vec3 nt_ = texture2D(tNrm, vMapUv).xyz; vec3 normal = normalize(vNormal); float det_ = ux_.x * uy_.y - uy_.x * ux_.y; vec3 T_ = (px_ * uy_.y - py_ * ux_.y) * sign(det_), B_ = (px_ * uy_.x - py_ * ux_.x) * sign(det_); T_ = normalize(T_ + 1e-9); B_ = normalize(B_ + 1e-9); vec2 dn_ = nt_.xy * 2. - 1.;
-      normal = normalize(normal + mat3(viewMatrix) * (T_ * dn_.x + B_ * dn_.y) * .85); vec3 nonPerturbedNormal = normal; float faceDirection = 1.; gThrough = nt_.z; gGloss = .35 + vLit.z; ${THROUGH}`).replace('#include <normal_fragment_maps>', '')
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness, .42, vLit.z);').replace('#include <aomap_fragment>', LEAF_AO);
+function leafMaterial(tex, u0) {
+  const u = U(u0), m = new THREE.MeshStandardNodeMaterial({ map: tex.leaf, alphaTest: .5, alphaToCoverage: true, side: THREE.DoubleSide, roughness: .62, metalness: 0 });
+  const T = tree(u), aV = attribute('aV', 'vec4'), aT = attribute('aT', 'vec4'), aN = attribute('aN', 'vec4'), nO = normalize(attribute('normal', 'vec3'));
+  const V = Fn(() => { const ph_ = aN.w, vPh = select(aT.a.lessThan(.5), float(-1), fract(ph_.mul(7.31).add(.5))), lit_ = aV.x.add(aV.y.mul(1.5).mul(dot(nO, T.Lo))); return vec4(clamp(lit_.mul(1.35), .02, 1), aV.z, aV.w, vPh); })();
+  const vL = varying(V, 'vLitPh'), vLit = vL.xyz, vPh = vL.w, vF = varying(T.fade, 'vF'), vTint = varying(aT.rgb.mul(2).mul(T.vary(T.org)).mul(mix(vec3(1), u.uLeaf, aT.a)), 'vTint');
+  const gThrough = property('float', 'gThrough'), gGloss = property('float', 'gGloss'), gSolid = property('float', 'gSolid'), gLeaf = property('vec3', 'gLeaf');
+  wire(m, (m) => {
+    m.positionNode = Fn(() => { const ph_ = aN.w, off = T.sway(positionGeometry, T.org).add(nO.mul(sin(env.uTime.mul(ph_.add(3.2)).add(ph_.mul(21)).add(T.org.x))).mul(.012).mul(aT.a)); return select(T.d.greaterThan(u.uFade.w).or(T.d.lessThan(u.uFade.x)), T.org, positionLocal.add(T.toW(off))); })();
+    m.castShadowPositionNode = select(T.d.greaterThan(CAST), T.org, positionLocal.add(T.toW(T.sway(positionGeometry, T.org))));
+    m.receivedShadowPositionNode = Fn(() => { const c_ = modelWorldMatrix.mul(T.im.mul(vec4(u.uCrown.xyz, 1))).xyz, q0 = positionWorld.sub(c_), q_ = vec3(q0.x, q0.y.mul(u.uSlim.oneMinus()), q0.z), R_ = u.uCrown.w.mul(T.size), b_ = dot(q_, T.L), h_ = b_.mul(b_).sub(dot(q_, q_)).add(R_.mul(R_)); return positionWorld.add(T.L.mul(clamp(select(h_.greaterThan(0), sqrt(h_).sub(b_), float(0)), 0, R_.mul(2))).mul(.92)); })(); // the crown's own shade is baked, so ask the shadow map from outside it
+    const F = Fn(() => { const in_ = clamp(vF.y.oneMinus().mul(1.6).sub(vPh.mul(.6)), 0, 1), out_ = clamp(vF.x.mul(1.6).sub(vPh.mul(.6)), 0, 1), keep_ = min(in_, out_); keep_.lessThan(.01).discard();
+      const t_ = texture(tex.leaf, uv()), px_ = dFdx(positionWorld), py_ = dFdy(positionWorld), gn_ = normalize(cross(px_, py_)), ux_ = dFdx(uv()), uy_ = dFdy(uv()), sz_ = vec2(textureSize(texture(tex.leaf), 0)), lod_ = lodOf(ux_.mul(sz_), uy_.mul(sz_)), eo_ = abs(dot(gn_, normalize(env.uEye.sub(positionWorld))));
+      const a = t_.a.mul(lod_.mul(.22).add(1)).mul(smoothstep(.15, .44, eo_)).mul(smoothstep(0, .8, keep_)).toVar(); gSolid.assign(0); If(vPh.lessThan(0), () => { a.assign(1); gSolid.assign(1); }); const c = t_.rgb.mul(vTint); gLeaf.assign(through(c));
+      const nt_ = texture(tex.leafN, uv()).xyz, det_ = ux_.x.mul(uy_.y).sub(uy_.x.mul(ux_.y)), T_ = normalize(px_.mul(uy_.y).sub(py_.mul(ux_.y)).mul(sign(det_)).add(1e-9)), B_ = normalize(px_.mul(uy_.x).sub(py_.mul(ux_.x)).mul(sign(det_)).add(1e-9)), dn_ = nt_.xy.mul(2).sub(1); gThrough.assign(nt_.z); gGloss.assign(vLit.z.add(.35));
+      gN.assign(normalize(normalViewGeometry.add(cameraViewMatrix.mul(vec4(T_.mul(dn_.x).add(B_.mul(dn_.y)), 0)).xyz.mul(.85)))); return vec4(c, a); }), gN = property('vec3', 'gLeafN');
+    m.colorNode = F(); m.normalNode = gN; m.roughnessNode = mix(.62, .42, vLit.z); leafLighting(m, { vLit, gThrough, gGloss, gSolid, gLeaf });
   }, 'rleaf'); return m;
 }
-function woodMaterial(tex, u, key) { // bark laid on from the sides, so it needs no texture coordinates
-  const m = new THREE.MeshStandardMaterial({ roughness: .93, metalness: 0 }); m.userData.u = { ...u, tBark: { value: tex[key] } };
-  wire(m, (s) => { uni(s, m); s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nattribute vec4 aV, aT; varying vec3 vLit, vTint, vOp, vOn; varying vec2 vF; uniform vec3 uBark;\n${TREE_V}${TINT_V}`).replace('#include <begin_vertex>', `#include <begin_vertex>\n${LIT_V}
-      float d_ = distance(uEye, o_); vF = vec2(1. - smoothstep(uFade.z, uFade.w, d_), 1. - smoothstep(uFade.x, uFade.y, d_)); vLit = vec3(1., aV.z, 0.); vTint = aT.rgb * 2. * uBark * mix(vec3(1.), vary(o_), .6); vOp = position + o_ * .37; vOn = normal; if (d_ > uFade.w || d_ < uFade.x) transformed = vec3(0.); else transformed += sway(position, o_);`);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform sampler2D tBark; uniform float uTile, uBump; varying vec3 vLit, vTint, vOp, vOn;`).replace('#include <map_fragment>', `
-      vec3 w_ = pow(abs(normalize(vOn)), vec3(4.)); w_ /= w_.x + w_.y + w_.z; vec3 q_ = vOp * uTile; vec3 b_ = texture2D(tBark, q_.zy).rgb * w_.x + texture2D(tBark, q_.xy).rgb * w_.z + texture2D(tBark, q_.xz * .7).rgb * w_.y; diffuseColor.rgb = b_ * vTint;`)
-      .replace('#include <normal_fragment_maps>', `{ float h_ = dot(b_, vec3(.33)) * uBump / max(1., pow(max(length(dFdx(q_)), length(dFdy(q_))) * 400., 1.5)); vec3 sx_ = dFdx(-vViewPosition), sy_ = dFdy(-vViewPosition), r1_ = cross(sy_, normal), r2_ = cross(normal, sx_); float dt_ = dot(sx_, r1_); vec3 gr_ = sign(dt_) * (dFdx(h_) * r1_ + dFdy(h_) * r2_); normal = normalize(abs(dt_) * normal - clamp(gr_, -abs(dt_) * 1.5, abs(dt_) * 1.5)); }`)
-      .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= mix(.42, 1., vLit.y); reflectedLight.indirectSpecular *= vLit.y * vLit.y;'); }, 'rwood'); return m;
+function woodMaterial(tex, u0, key) { // bark laid on from the sides, so it needs no texture coordinates
+  const u = U(u0), m = new THREE.MeshStandardNodeMaterial({ roughness: .93, metalness: 0 }), T = tree(u), aV = attribute('aV', 'vec4'), aT = attribute('aT', 'vec4'), bark = tex[key];
+  const vLit = varying(vec3(1, aV.z, 0), 'vLit'), vTint = varying(aT.rgb.mul(2).mul(u.uBark).mul(mix(vec3(1), T.vary(T.org), .6)), 'vTint'), vOp = varying(positionGeometry.add(T.org.mul(.37)), 'vOp'), vOn = varying(attribute('normal', 'vec3'), 'vOn'), b_ = property('vec3', 'bark_'), q_ = property('vec3', 'barkQ_');
+  wire(m, (m) => {
+    m.positionNode = select(T.d.greaterThan(u.uFade.w).or(T.d.lessThan(u.uFade.x)), T.org, positionLocal.add(T.toW(T.sway(positionGeometry, T.org))));
+    m.castShadowPositionNode = select(T.d.greaterThan(CAST), T.org, positionLocal.add(T.toW(T.sway(positionGeometry, T.org))));
+    m.colorNode = Fn(() => { const w0 = pow(abs(normalize(vOn)), vec3(4)), w_ = w0.div(w0.x.add(w0.y).add(w0.z)); q_.assign(vOp.mul(u.uTile)); b_.assign(texture(bark, q_.zy).rgb.mul(w_.x).add(texture(bark, q_.xy).rgb.mul(w_.z)).add(texture(bark, q_.xz.mul(.7)).rgb.mul(w_.y))); return vec4(b_.mul(vTint), 1); })();
+    m.normalNode = Fn(() => { const n = normalViewGeometry, h_ = dot(b_, vec3(.33)).mul(u.uBump).div(max(1, pow(max(length(dFdx(q_)), length(dFdy(q_))).mul(400), 1.5))), sx_ = dFdx(positionView), sy_ = dFdy(positionView), r1_ = cross(sy_, n), r2_ = cross(n, sx_), dt_ = dot(sx_, r1_), gr_ = sign(dt_).mul(dFdx(h_).mul(r1_).add(dFdy(h_).mul(r2_))); return normalize(abs(dt_).mul(n).sub(clamp(gr_, abs(dt_).mul(-1.5), abs(dt_).mul(1.5)))); })();
+    m._after = (c) => { c.reflectedLight.indirectDiffuse.mulAssign(mix(.42, 1, vLit.y)); c.reflectedLight.indirectSpecular.mulAssign(vLit.y.mul(vLit.y)); };
+  }, 'rwood'); return m;
 }
 /** Far trees: a card that always faces the eye and shows the two nearest of 8 pictures of the tree. */
-const FAR_V = /* glsl */`uniform vec4 uRow; // first row, height of the picture's middle, half its size, rows in all
-void farCard(vec3 toEye, out vec3 p, out float view) { vec3 d = normalize(vec3(toEye.x, 0., toEye.z) + 1e-5), r = vec3(d.z, 0., -d.x); view = atan(d.x, d.z) / 6.2831853 * ${FAR_VIEWS}. + ${FAR_VIEWS}.; p = r * position.x * uRow.z + vec3(0., uRow.y + position.y * uRow.z, 0.); }`;
-const FAR_UV = /* glsl */`vec2 cell(float v) { vec2 q = clamp(vQ, .006, .994); return vec2((mod(v, ${FAR_VIEWS}.) + q.x) / ${FAR_VIEWS}., (uRow.x + 1. - q.y) / uRow.w); }`;
-function farMaterial(tex, u) {
-  const m = new THREE.MeshStandardMaterial({ map: tex.far, alphaTest: .5, alphaToCoverage: true, side: THREE.DoubleSide, roughness: .8, metalness: 0 }); m.userData.u = u;
-  wire(m, (s) => { uni(s, m); s.uniforms.tNrm = { value: tex.farN }; s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vTint, vLo; varying vec2 vF, vQ; flat varying float vView; flat varying mat3 vRot; ${TREE_V}${TINT_V}${FAR_V}`).replace('#include <begin_vertex>', `${LIT_V}\nvec3 transformed; float view_; farCard(transpose(im_) * (uEye - o_), transformed, view_); vView = view_; vQ = position.xy * .5 + .5; vTint = vary(o_); vLo = Lo_; vRot = mat3(viewMatrix) * im_ / s_; float d_ = distance(uEye, o_); vF = vec2(1. - smoothstep(uFade.z, uFade.w, d_), 1. - smoothstep(uFade.x, uFade.y, d_)); if (d_ < uFade.x) transformed = vec3(0.);`)
-      .replace('#include <shadowmap_vertex>', `#include <shadowmap_vertex>
-      #if defined(USE_SHADOWMAP) && NUM_SUN_LIGHT_SHADOWS > 0
-        vSunShadowWorldPosition.xyz += L_ * uCrown.w * s_ * 1.25;
-      #endif`);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform sampler2D tNrm; uniform vec4 uRow; varying vec3 vLo; varying vec2 vQ; flat varying float vView; flat varying mat3 vRot; ${FADE_F}${FAR_UV} uniform vec3 uLeaf; uniform float uShine;`).replace('#include <lights_physical_pars_fragment>', `#include <lights_physical_pars_fragment>\n${LEAF_LIGHT.replace('varying vec3 vLit;', 'vec3 vLit;')}`)
-      .replace('#include <map_fragment>', `${FADE_CUT}
-      float v0_ = floor(vView), k_ = smoothstep(.25, .75, vView - v0_); vec2 c0_ = cell(v0_), c1_ = cell(v0_ + 1.), gx_ = dFdx(vQ) / vec2(${FAR_VIEWS}., -uRow.w), gy_ = dFdy(vQ) / vec2(${FAR_VIEWS}., -uRow.w); vec4 a0_ = textureGrad(map, c0_, gx_ * .6, gy_ * .6), a1_ = textureGrad(map, c1_, gx_ * .6, gy_ * .6), t_ = mix(a0_, a1_, k_); t_.rgb = mix(a0_.rgb * a0_.a, a1_.rgb * a1_.a, k_) / max(t_.a, .01);
-      vec2 ts_ = vec2(textureSize(map, 0)); float lod_ = max(0., .5 * log2(max(dot(gx_ * ts_, gx_ * ts_), dot(gy_ * ts_, gy_ * ts_)))); diffuseColor = vec4(t_.rgb * vTint, t_.a * (1. + lod_ * .2));`)
-      .replace('#include <normal_fragment_begin>', `vec4 n0_ = textureGrad(tNrm, c0_, gx_ * .6, gy_ * .6), n1_ = textureGrad(tNrm, c1_, gx_ * .6, gy_ * .6); diffuseColor.rgb *= mix(1., .55 + .9 * smoothstep(.0, .6, mix(n0_.z, n1_.z, k_)), .45); /* sharper than the mip level asks for, with deeper gaps between the leaf masses */ vec2 ne_ = mix(n0_.xy, n1_.xy, k_) * 2. - 1.; float va_ = vView / ${FAR_VIEWS}. * 6.2831853; vec3 no_ = normalize(vec3(cos(va_), 0., -sin(va_)) * ne_.x + vec3(0., ne_.y, 0.) + vec3(sin(va_), 0., cos(va_)) * sqrt(max(.02, 1. - dot(ne_, ne_)))); vec3 normal = normalize(vRot * no_), nonPerturbedNormal = normal; float faceDirection = 1., open_ = mix(n0_.z, n1_.z, k_), lf_ = mix(n0_.w, n1_.w, k_); diffuseColor.rgb *= .9 * mix(vec3(1.), uLeaf, lf_); vLit = vec3(clamp((open_ + min(open_ * 1.1, .55) * dot(no_, vLo)) * 1.35, .02, 1.), min(open_ * 1.25 + .06, 1.), 0.); gThrough = .7 * lf_; gGloss = uShine; ${THROUGH}`).replace('#include <normal_fragment_maps>', '').replace('#include <aomap_fragment>', LEAF_AO); }, 'rfar'); return m;
-}
-function depthMaterial(kind, u) { // what the sun sees; stages switch without a fade here
-  const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide }); m.userData.u = u; m.onBeforeCompile = (s) => { uni(s, m); const far = kind === 'far';
-    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${TREE_V}${far ? `${FAR_V} varying vec2 vQ; flat varying float vView; varying float vCut;` : ''}`).replace('#include <begin_vertex>', `vec3 transformed = position, o_ = org(); float d_ = distance(uEye, o_), a_ = (uFade.x + uFade.y) * .5, b_ = (uFade.z + uFade.w) * .5; ${far ? 'float view_; vec3 l_ = normalize(transpose(mat3(instanceMatrix)) * vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2])); farCard(l_, transformed, view_); vView = view_; vQ = position.xy * .5 + .5; { float h_ = smoothstep(.45, .8, l_.y); vec3 u_ = normalize(vec3(0., 1., 0.) - l_ * l_.y), a0_ = vec3(0., uCrown.y, 0.); transformed = mix(transformed, vec3(transformed.x, 0., transformed.z) + a0_ + u_ * (transformed.y - uCrown.y), h_); vCut = h_ * clamp((uCrown.y - uCrown.w * .8 - uRow.y) / uRow.z * .5 + .5, 0., 1.); } /* a high sun gets a leaning card without the trunk */ if (d_ < a_) transformed = vec3(0.);' : 'transformed += sway(position, o_); if (d_ > b_) transformed = vec3(0.);'}`);
-    if (kind === 'leaf') s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', 'vec2 ux_ = dFdx(vMapUv), uy_ = dFdy(vMapUv); vec2 sz_ = vec2(textureSize(map, 0)); diffuseColor.a = texture2D(map, vMapUv).a * (1. + max(0., .5 * log2(max(dot(ux_ * sz_, ux_ * sz_), dot(uy_ * sz_, uy_ * sz_)))) * .16);');
-    if (far) s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform vec4 uRow; varying vec2 vQ; flat varying float vView; varying float vCut; ${FAR_UV}`).replace('#include <map_fragment>', `diffuseColor.a = textureLod(map, cell(floor(vView + .5)), 1.).a * step(vCut, vQ.y);`); }; m.customProgramCacheKey = () => 'rdepth' + kind; return m;
+function farMaterial(tex, u0) {
+  const u = U(u0), m = new THREE.MeshStandardNodeMaterial({ map: tex.far, alphaTest: .5, alphaToCoverage: true, side: THREE.DoubleSide, roughness: .8, metalness: 0 }), T = tree(u);
+  const farCard = (toEye) => { const d = normalize(vec3(toEye.x, 0, toEye.z).add(1e-5)), r = vec3(d.z, 0, d.x.negate()), view = atan(d.x, d.z).div(6.2831853).mul(FAR_VIEWS).add(FAR_VIEWS), p = r.mul(positionGeometry.x).mul(u.uRow.z).add(vec3(0, u.uRow.y.add(positionGeometry.y.mul(u.uRow.z)), 0)); return { p, view }; }; // uRow: first row, height of the picture's middle, half its size, rows in all
+  const cell = (v, vQ) => { const q = clamp(vQ, .006, .994); return vec2(mod(v, FAR_VIEWS).add(q.x).div(FAR_VIEWS), u.uRow.x.add(1).sub(q.y).div(u.uRow.w)); };
+  const vView = varying(farCard(T.toL(env.uEye.sub(T.org))).view, 'vView').setInterpolation('flat'), vQ = varying(positionGeometry.xy.mul(.5).add(.5), 'vQ'), vTint = varying(T.vary(T.org), 'vTint'), vLo = varying(T.Lo, 'vLo'), vF = varying(T.fade, 'vF');
+  const gThrough = property('float', 'gThrough'), gGloss = property('float', 'gGloss'), gSolid = property('float', 'gSolid'), gLeaf = property('vec3', 'gLeaf'), vLit = property('vec3', 'vLitF'), gN = property('vec3', 'gFarN');
+  // what the sun sees: the card turned to the light, leaning when the sun is high, without the trunk
+  const S = Fn(() => { const l_ = normalize(T.toL(vec3(cameraViewMatrix.element(0).z, cameraViewMatrix.element(1).z, cameraViewMatrix.element(2).z))), { p, view } = farCard(l_), h_ = smoothstep(.45, .8, l_.y), u_ = normalize(vec3(0, 1, 0).sub(l_.mul(l_.y))), a0_ = vec3(0, u.uCrown.y, 0), q = mix(p, vec3(p.x, 0, p.z).add(a0_).add(u_.mul(p.y.sub(u.uCrown.y))), h_), cut = h_.mul(clamp(u.uCrown.y.sub(u.uCrown.w.mul(.8)).sub(u.uRow.y).div(u.uRow.z).mul(.5).add(.5), 0, 1)); return vec4(q, cut); })();
+  const sView = varying(farCard(normalize(T.toL(vec3(cameraViewMatrix.element(0).z, cameraViewMatrix.element(1).z, cameraViewMatrix.element(2).z)))).view, 'sView').setInterpolation('flat'), sCut = varying(S.w, 'sCut');
+  wire(m, (m) => {
+    m.positionNode = select(T.d.lessThan(u.uFade.x), T.org, T.org.add(T.toW(farCard(T.toL(env.uEye.sub(T.org))).p)));
+    m.castShadowPositionNode = select(T.d.lessThan(CAST), T.org, T.org.add(T.toW(S.xyz)));
+    m.receivedShadowPositionNode = positionWorld.add(T.L.mul(u.uCrown.w).mul(T.size).mul(1.25));
+    m.colorNode = Fn(() => {
+      If(vF.x.lessThan(.999).or(vF.y.greaterThan(.001)), () => { const n_ = fract(float(52.9829189).mul(fract(dot(screenCoordinate.xy, vec2(.06711056, .00583715))))); n_.greaterThanEqual(vF.x).or(n_.lessThan(vF.y)).discard(); });
+      const v0_ = floor(vView), k_ = smoothstep(.25, .75, vView.sub(v0_)), c0_ = cell(v0_, vQ), c1_ = cell(v0_.add(1), vQ), gx_ = dFdx(vQ).div(vec2(FAR_VIEWS, u.uRow.w.negate())), gy_ = dFdy(vQ).div(vec2(FAR_VIEWS, u.uRow.w.negate())), a0_ = texture(tex.far, c0_).grad(gx_.mul(.6), gy_.mul(.6)), a1_ = texture(tex.far, c1_).grad(gx_.mul(.6), gy_.mul(.6)), ta = mix(a0_.a, a1_.a, k_), trgb = mix(a0_.rgb.mul(a0_.a), a1_.rgb.mul(a1_.a), k_).div(max(ta, .01));
+      const ts_ = vec2(textureSize(texture(tex.far), 0)), lod_ = lodOf(gx_.mul(ts_), gy_.mul(ts_)), c = trgb.mul(vTint).toVar(), a = ta.mul(lod_.mul(.2).add(1));
+      const n0_ = texture(tex.farN, c0_).grad(gx_.mul(.6), gy_.mul(.6)), n1_ = texture(tex.farN, c1_).grad(gx_.mul(.6), gy_.mul(.6)); c.mulAssign(mix(1, smoothstep(0, .6, mix(n0_.z, n1_.z, k_)).mul(.9).add(.55), .45)); /* sharper than the mip level asks for, with deeper gaps between the leaf masses */
+      const ne_ = mix(n0_.xy, n1_.xy, k_).mul(2).sub(1), va_ = vView.div(FAR_VIEWS).mul(6.2831853), no_ = normalize(vec3(cos(va_), 0, sin(va_).negate()).mul(ne_.x).add(vec3(0, ne_.y, 0)).add(vec3(sin(va_), 0, cos(va_)).mul(sqrt(max(.02, dot(ne_, ne_).oneMinus()))))), open_ = mix(n0_.z, n1_.z, k_), lf_ = mix(n0_.w, n1_.w, k_);
+      gN.assign(normalize(cameraViewMatrix.mul(vec4(T.toW(no_).div(T.size), 0)).xyz)); c.mulAssign(mix(vec3(1), u.uLeaf, lf_).mul(.9)); vLit.assign(vec3(clamp(open_.add(min(open_.mul(1.1), .55).mul(dot(no_, vLo))).mul(1.35), .02, 1), min(open_.mul(1.25).add(.06), 1), 0)); gThrough.assign(lf_.mul(.7)); gGloss.assign(u.uShine); gSolid.assign(0); gLeaf.assign(through(c));
+      return vec4(c, a); })();
+    m.normalNode = gN; leafLighting(m, { vLit, gThrough, gGloss, gSolid, gLeaf });
+  }, 'rfar'); return m;
 }
 /** One material for all props: sheet with alpha, normals and roughness; leaves on it let light through. aV = metal, leaf, shade, sway */
 function propMaterial(tex) {
-  const m = new THREE.MeshStandardMaterial({ map: tex.prop, normalMap: tex.propN, alphaTest: .5, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 1, metalness: 0 }); m.normalScale.set(1, 1);
-  wire(m, (s) => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime; attribute vec4 aV, aT; varying vec4 vX; varying vec3 vTint;').replace('#include <begin_vertex>', `#include <begin_vertex>\nvX = aV; vTint = aT.rgb * 2.; 
-      #ifdef USE_INSTANCING
-      { vec2 o_ = instanceMatrix[3].xz; transformed.xz += vec2(sin(uTime * 1.7 + o_.x + position.y * 5.), cos(uTime * 1.3 + o_.y + position.x * 6.)) * .014 * aV.w; }
-      #endif`);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vX; varying vec3 vTint;').replace('#include <map_fragment>', 'vec4 t_ = texture2D(map, vMapUv); vec2 gx_ = dFdx(vMapUv), gy_ = dFdy(vMapUv); diffuseColor = vec4(t_.rgb * vTint, t_.a * (1. + vX.y * .2 * max(0., .5 * log2(max(dot(gx_, gx_), dot(gy_, gy_)) * 4194304.))));')
-      .replace('#include <roughnessmap_fragment>', 'vec3 nr_ = texture2D(normalMap, vNormalMapUv).xyz; float roughnessFactor = clamp(nr_.z, .12, 1.);').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vX.x;')
-      .replace('#include <normal_fragment_maps>', 'vec3 mapN = vec3(nr_.xy * 2. - 1., 0.); mapN.z = sqrt(max(0., 1. - dot(mapN.xy, mapN.xy))); normal = normalize(tbn * mapN);')
-      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\nif (vX.y > .01) reflectedLight.directDiffuse += directLight.color * BRDF_Lambert(diffuseColor.rgb * vec3(1.35, 1.35, .6)) * vX.y * clamp(.35 - .65 * dot(normal, directLight.direction), 0., 1.) * .8;`)
-      .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= vX.z; reflectedLight.indirectSpecular *= vX.z; reflectedLight.directDiffuse *= mix(1., vX.z, .3);'); }, 'rprop'); return m;
+  const m = new THREE.MeshStandardNodeMaterial({ map: tex.prop, normalMap: tex.propN, alphaTest: .5, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 1, metalness: 0 }); m.normalScale.set(1, 1);
+  const aV = attribute('aV', 'vec4'), aT = attribute('aT', 'vec4'), vX = varying(aV, 'vX'), vTint = varying(aT.rgb.mul(2), 'vTint');
+  wire(m, (m) => {
+    m.positionNode = Fn((builder) => { if (!builder.object.isInstancedMesh) return positionLocal; const o_ = referenceAttribute('instanceMatrix', 'mat4').element(3).xz; return positionLocal.add(vec3(sin(env.uTime.mul(1.7).add(o_.x).add(positionGeometry.y.mul(5))), 0, cos(env.uTime.mul(1.3).add(o_.y).add(positionGeometry.x.mul(6)))).mul(.014).mul(aV.w)); })();
+    m.colorNode = Fn(() => { const t_ = texture(tex.prop, uv()), gx_ = dFdx(uv()), gy_ = dFdy(uv()); return vec4(t_.rgb.mul(vTint), t_.a.mul(vX.y.mul(.2).mul(max(0, log2(max(dot(gx_, gx_), dot(gy_, gy_)).mul(4194304)).mul(.5))).add(1))); })();
+    m.roughnessNode = clamp(texture(tex.propN, uv()).z, .12, 1); m.metalnessNode = vX.x;
+    m._direct = ({ lightDirection, lightColor, reflectedLight, ...rest }, builder, dir) => { dir({ lightDirection, lightColor, reflectedLight, ...rest }, builder); If(vX.y.greaterThan(.01), () => { reflectedLight.directDiffuse.addAssign(lightColor.mul(BRDF_Lambert({ diffuseColor: diffuseColor.rgb.mul(vec3(1.35, 1.35, .6)) })).mul(vX.y).mul(clamp(dot(normalView, lightDirection).mul(-.65).add(.35), 0, 1)).mul(.8)); }); };
+    m._after = (c) => { c.reflectedLight.indirectDiffuse.mulAssign(vX.z); c.reflectedLight.indirectSpecular.mulAssign(vX.z); c.reflectedLight.directDiffuse.mulAssign(mix(1, vX.z, .3)); };
+  }, 'rprop'); return m;
 }
 
 const BARK = { jacaranda: ['barkR', '#d8cdc4', .8, 1.7], plane: ['barkP', '#ffffff', .62, .95, [1, 1, 1], .3, .010], nettle: ['barkR', '#dcdad6', .55, 1.9], orange: ['barkR', '#cfc6b6', 1.6, 1.7, [1.75, 1.5, 1.0], 1.1], olive: ['barkR', '#d2cabb', .9, 1.9],
@@ -123,9 +123,11 @@ async function load(renderer, base) {
   for (const k of kinds) { const o = d.trees[k], [bk, tint, tile, lift, leafTint = [1, 1, 1], shine = .3, bump = .05] = BARK[k], T = R.trees[k] = { near: [{}, {}], mid: [{}, {}], far: [], size: o.size, sizes: [o.size, (o.other ?? o).size] }; let made = null;
     for (const v of [0, 1]) { // the two trees of a kind share their materials, unless they differ in size as the two palms do
       if (!v || o.other) { const { crown, size } = v ? o.other : o, c = { uCrown: { value: new THREE.Vector4(...crown) }, uTall: { value: size[1] }, uSlim: { value: o.slim ?? 0 }, uBark: { value: new THREE.Color(tint).multiplyScalar(lift) }, uTile: { value: tile }, uLeaf: { value: new THREE.Vector3(...leafTint) }, uShine: { value: shine }, uBump: { value: bump } }, stage = (a, b, z, w) => ({ ...c, uFade: { value: new THREE.Vector4(a, b, z, w) } }), un = stage(-2, -1, ...FADE.near), um = stage(...FADE.near, ...FADE.mid), uf = stage(...FADE.mid, NEVER, NEVER + 1);
-        made = { uf, size, mats: { near: { wood: woodMaterial(tex, un, bk), leaf: leafMaterial(tex, un) }, mid: { wood: woodMaterial(tex, um, bk), leaf: leafMaterial(tex, um) } }, dep: { wood: depthMaterial('wood', um), leaf: depthMaterial('leaf', um) } }; }
-      const { mats, dep, uf, size } = made; for (const e of d.list) if (e.name === k && e.v === v) { const g = geometryOf(d, e); if (e.part === 'leaf') g.setAttribute('aN', g.attributes.normal); g.setAttribute('normal', new THREE.BufferAttribute(three(g.attributes.normal), 3, true)); T[e.lod][v][e.part] = { geometry: g, material: mats[e.lod][e.part], depth: dep[e.part] }; }
-      if (f) { const h = Math.max(size[0] * .53, size[1] * .515), u = { ...uf, uRow: { value: new THREE.Vector4(kinds.indexOf(k) * 2 + v, size[1] * .5, h, kinds.length * 2) } }; T.far.push({ geometry: quad, material: farMaterial(tex, u), depth: depthMaterial('far', u) }); } } }
+        made = { uf, size, mats: { near: { wood: woodMaterial(tex, un, bk), leaf: leafMaterial(tex, un) }, mid: { wood: woodMaterial(tex, um, bk), leaf: leafMaterial(tex, um) } } }; }
+      const { mats, uf, size } = made; for (const e of d.list) if (e.name === k && e.v === v) { const g = geometryOf(d, e); if (e.part === 'leaf') g.setAttribute('aN', g.attributes.normal); g.setAttribute('normal', new THREE.BufferAttribute(three(g.attributes.normal), 3, true)); T[e.lod][v][e.part] = { geometry: g, material: mats[e.lod][e.part], depth: null }; }
+      if (f) { const h = Math.max(size[0] * .53, size[1] * .515), u = { ...uf, uRow: { value: new THREE.Vector4(kinds.indexOf(k) * 2 + v, size[1] * .5, h, kinds.length * 2) } }; T.far.push({ geometry: quad, material: farMaterial(tex, u), depth: null }); } } }
   for (const e of d.list) if (e.part === 'prop') { const o = R[e.name] ??= { size: e.size }, g = geometryOf(d, e); g.setAttribute('normal', new THREE.BufferAttribute(three(g.attributes.normal), 3, true)); o[e.lod] = { geometry: g, material: M }; } R.material = M; return R;
 }
 const three = (a) => { const n = a.count, o = new Int8Array(n * 3); for (let i = 0; i < n; i++) for (let q = 0; q < 3; q++) o[i * 3 + q] = a.array[i * 4 + q]; return o; };
+/** The fade uniforms of a tree material (street_light.js hides the stand-ins with them). */
+export const fadeOf = (m) => m.userData?.uFade;

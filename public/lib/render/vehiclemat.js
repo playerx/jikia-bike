@@ -1,102 +1,82 @@
-// One material for everything on wheels and for the rider: the surface kind sits in the vertices (attribute aMat, see src/models/shape.js).
+// One material for everything on wheels and for the rider: the surface kind sits in the vertices (attribute aMat, see src/models/shape.js). WebGPU edition (TSL).
 // aMat = [kind + flags, a, b]. Kinds: 0 paint, 1 glass, 2 metal, 3 rubber, 4 plastic, 5 light, 6 fabric, 7 skin, 8 wood, 9 picture from the atlas.
 //   a: glass = how dark (0–1) · light = strength (above 1 also by day) · fabric = 0 cloth, 1 leather, 2 mesh · metal, rubber, plastic = extra roughness · paint = 1 on a taxi's roof
 //   b: 0–1 = how much of the sky is hidden here (cabins, wheel arches); above 1 = a room that is lit after dark
 //   pictures with a colour above 1: 1.5 = lit from behind after dark, 2 = light display
-//   turning wheels: a, b = z and y of the axle · pictures: a, b = place in the atlas
-import * as THREE from 'three'; import { wire, env } from './env.js';
+//   pictures: a, b = place in the atlas
+import * as THREE from 'three'; import { wire, env, look, shadeLight, stNear, stMirror, stLod, finish } from './env.js';
 import { atlas } from '../models/shape.js';
+import { Fn, If, property, varying, attribute, vertexColor, instanceColor, instanceIndex, texture, float, vec2, vec3, vec4, mix, max, min, dot, length, pow, sqrt, normalize, cross, reflect, abs, fract, floor, sin, cos, clamp, smoothstep, select, step, sign, mod, atan, dFdx, dFdy, positionGeometry, positionLocal, positionWorld, positionView, positionViewDirection, normalView, normalViewGeometry, normalWorld, roughness, clearcoatRoughness, getGeometryRoughness, diffuseColor, output } from 'three/tsl';
 
-const VERT_PARS = /* glsl */`attribute vec3 aMat; attribute float aSpin; varying vec3 vMt; varying vec3 vOp; varying float vTaxi;
-float flag_(inout float f, float b) { float y = step(b - .25, f); f -= b * y; return y; }`;
-const VERT_NORMAL = /* glsl */`
-float f_ = aMat.x; vMt = aMat; float plate_ = flag_(f_, 256.), drive_ = flag_(f_, 128.), taxi_ = flag_(f_, 64.), bias_ = flag_(f_, 32.), spin_ = flag_(f_, 16.); vMt.x = f_; vTaxi = 0.;
-float roll_ = mod(aSpin, 100.), seed_ = floor(aSpin / 100.);
-#ifdef USE_INSTANCING
-  if (aSpin == 0.) seed_ = floor(fract(sin(dot(instanceMatrix[3].xz, vec2(12.99, 78.23))) * 437.5) * 16.);
-#endif
-#ifdef USE_INSTANCING_COLOR
-  vTaxi = step(instanceColor.r, -.5);
-#endif
-if (spin_ > .5) { vMt.yz = vec2(0., .35); float c_ = cos(roll_), s_ = sin(roll_); objectNormal.yz = vec2(c_ * objectNormal.y + s_ * objectNormal.z, c_ * objectNormal.z - s_ * objectNormal.y); }
-if (drive_ > .5 && aSpin == 0.) vMt.y = 0.;
-if (plate_ > .5) vMt.yz += vec2(mod(seed_, 2.) * .5, floor(mod(seed_, 16.) * .5) * ${(108 / 1024).toFixed(6)});`;
-const VERT_POS = /* glsl */`
-if (spin_ > .5) { float c_ = cos(roll_), s_ = sin(roll_); vec2 q_ = transformed.yz - aMat.zy; transformed.yz = aMat.zy + vec2(c_ * q_.x + s_ * q_.y, c_ * q_.y - s_ * q_.x); }
-if (taxi_ > .5 && vTaxi < .5) transformed = vec3(0., .3, 0.); vOp = position;`;
-const VERT_COLOR = /* glsl */`vColor = vec4(color, 1.);
-#ifdef USE_INSTANCING_COLOR
-  if (vMt.x < .5) vColor.rgb *= vTaxi > .5 ? (aMat.y > .5 ? vec3(.045, .30, .24) : vec3(.010, .011, .012)) : max(instanceColor.rgb, 0.);
-#endif`;
-
-const FRAG_PARS = /* glsl */`varying vec3 vMt; varying vec3 vOp; uniform sampler2D tAtlas;
-float h31_(vec3 p) { p = fract(p * .1031); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
-float n3_(vec3 p) { vec3 i = floor(p), f = p - i; f = f * f * (3. - 2. * f); vec2 o = vec2(0., 1.);
-  return mix(mix(mix(h31_(i), h31_(i + o.yxx), f.x), mix(h31_(i + o.xyx), h31_(i + o.yyx), f.x), f.y), mix(mix(h31_(i + o.xxy), h31_(i + o.yxy), f.x), mix(h31_(i + o.xyy), h31_(i + 1.), f.x), f.y), f.z); }
-vec3 bump_(vec3 p, vec3 n, float h) { vec3 sx = dFdx(p), sy = dFdy(p), r1 = cross(sy, n), r2 = cross(n, sx); float d = dot(sx, r1); return normalize(abs(d) * n - sign(d) * (dFdx(h) * r1 + dFdy(h) * r2)); }
+const h31_ = (p0) => { const p = fract(p0.mul(.1031)).toVar(); p.addAssign(dot(p, p.yzx.add(33.33))); return fract(p.x.add(p.y).mul(p.z)); };
+const n3_ = Fn(([p]) => { const i = floor(p), f0 = p.sub(i), f = f0.mul(f0).mul(f0.mul(-2).add(3)), o = vec2(0, 1);
+  return mix(mix(mix(h31_(i), h31_(i.add(o.yxx)), f.x), mix(h31_(i.add(o.xyx)), h31_(i.add(o.yyx)), f.x), f.y), mix(mix(h31_(i.add(o.xxy)), h31_(i.add(o.yxy)), f.x), mix(h31_(i.add(o.xyy)), h31_(i.add(1)), f.x), f.y), f.z); });
+const bump_ = (p, n, h) => { const sx = dFdx(p), sy = dFdy(p), r1 = cross(sy, n), r2 = cross(n, sx), d = dot(sx, r1); return normalize(abs(d).mul(n).sub(sign(d).mul(dFdx(h).mul(r1).add(dFdy(h).mul(r2))))); };
 // what shiny things see at eye level is not open sky but the fronts across the street
-vec3 street_(vec3 L, vec3 r, vec3 p, float rough) { float a = atan(r.z, r.x) * 3.2 + dot(p.xz, vec2(.021, .017)), b = floor(a), e = .34 + .22 * h31_(vec3(b, 3., 7.)), s = .02 + rough * .5, k = smoothstep(e - s, e + s, r.y);
-  vec2 w = vec2(fract(a * 2.5), fract(r.y * 4.4 / e)); float win = smoothstep(.28, .33, w.x) * (1. - smoothstep(.67, .72, w.x)) * smoothstep(.2, .25, w.y) * (1. - smoothstep(.73, .78, w.y)) * (1. - smoothstep(.05, .5, rough)) * step(0., r.y);
-  vec3 wall = L * mix(vec3(.50, .44, .36), vec3(.42, .35, .25), h31_(vec3(b, 9., 1.))) * (1. - .34 * win); vec3 gr = L * mix(.75, .4, (1. - smoothstep(-.7, 0., r.y))); float hz = .05 + rough * .3; return mix(mix(gr, wall, smoothstep(-hz, hz, r.y)), L, k * step(0., r.y)); }`;
-const FRAG_SURF = /* glsl */`
-int kind_ = int(vMt.x + .5); float pa_ = vMt.y, sky_ = kind_ == 9 ? 1. : vMt.z > 1. ? .5 : 1. - vMt.z, lit_ = kind_ == 9 ? 0. : max(vMt.z - 1., 0.), cc_ = 0., ccr_ = .06, h_ = 0., F0_ = .04, alpha_ = 1., fz_ = 0.;
-float px_ = max(length(dFdx(vOp)), length(dFdy(vOp))), big_ = n3_(vOp * 5.3 + 11.);
-if (kind_ == 0) { roughnessFactor = .46; metalnessFactor = .12; cc_ = 1.; ccr_ = .035 + .05 * big_; }
-else if (kind_ == 1) { roughnessFactor = .03; metalnessFactor = 0.; F0_ = .075; alpha_ = pa_; }
-else if (kind_ == 2) { roughnessFactor = .2 + pa_ + .1 * big_; metalnessFactor = .95; }
-else if (kind_ == 3) { roughnessFactor = .86 - pa_ * .5; metalnessFactor = 0.; float k = (1. - smoothstep(.0004, .0016, px_)); if (k > .01) h_ = n3_(vOp * 900.) * .00012 * k; }
-else if (kind_ == 4) { roughnessFactor = .5 + pa_; metalnessFactor = 0.; float k = (1. - smoothstep(.0004, .0014, px_)); if (k > .01) h_ = n3_(vOp * 1100.) * .00004 * k; }
-else if (kind_ == 5) { roughnessFactor = .22; metalnessFactor = 0.; cc_ = 1.; totalEmissiveRadiance += vColor.rgb * (pa_ * uNight * 5. + max(pa_ - 1., 0.) * 1.6); }
-else if (kind_ == 6) { roughnessFactor = pa_ > .5 && pa_ < 1.5 ? .62 : .94; metalnessFactor = 0.; fz_ = .5; float k = pa_ < .5 ? (1. - smoothstep(.00025, .00075, px_)) : (1. - smoothstep(.0003, .0014, px_));
-  diffuseColor.rgb *= .8 + .4 * n3_(vOp * vec3(60., 45., 60.));
-  if (k > .01) { if (pa_ < .5) { vec3 q = vOp * 2900.; float w = sin(q.x + q.z) * sin(q.y - q.z * .6 + q.x * .4); h_ = w * .00008 * k; diffuseColor.rgb *= 1. + .16 * w * k; }
-    else if (pa_ < 1.5) { float g = n3_(vOp * 620.) + .5 * n3_(vOp * 1500.); h_ = g * .00022 * k; diffuseColor.rgb *= .82 + .24 * g; }
-    else { vec2 q = vOp.xz * 330.; q.x += .5 * floor(mod(q.y, 2.)); q = fract(q) - .5; float o = (1. - smoothstep(.22, .34, length(q))); h_ = -o * .0006 * k; diffuseColor.rgb *= 1. - .62 * o * k; } } }
-else if (kind_ == 7) { roughnessFactor = .5 + .12 * big_; metalnessFactor = 0.; F0_ = .032; float k = (1. - smoothstep(.0003, .0012, px_)), g = n3_(vOp * vec3(700., 420., 520.)), b = n3_(vOp * 85.); h_ = (g * .00009 + b * .00012) * k; diffuseColor.rgb *= vec3(1.03, .97, .94) * (.86 + .2 * b + .08 * g); }
-else if (kind_ == 8) { float a = n3_(vec3(vOp.x * 95., vOp.y * 7., vOp.z * 95.)), b = n3_(vec3(vOp.x * 21., vOp.y * 2.4, vOp.z * 21.)), s = .55 * a + .45 * b; diffuseColor.rgb *= mix(vec3(.62, .56, .5), vec3(1.25, 1.2, 1.1), s); roughnessFactor = .55; metalnessFactor = 0.; cc_ = .35; ccr_ = .25; h_ = a * .0002 * (1. - smoothstep(.001, .004, px_)); }
-else { float g = max(vColor.r - 1., 0.); vec3 t = texture2D(tAtlas, vMt.yz).rgb; diffuseColor.rgb = min(diffuseColor.rgb, vec3(1.)) * t; if (g > 0.) totalEmissiveRadiance += t * (g > .7 ? 1.1 : uNight * 1.3); roughnessFactor = .5; metalnessFactor = 0.; cc_ = .2; ccr_ = .25; }
-#ifdef DIRT
-{ float g = n3_(vOp * vec3(9., 14., 9.)) * .6 + n3_(vOp * vec3(38., 22., 38.)) * .4, lo = (1. - smoothstep(.12, .95, vOp.y)), d = clamp(lo * lo * .75 + g * .5 - .35, 0., .7) * (kind_ == 1 ? .25 : kind_ == 6 || kind_ == 5 ? .3 : 1.) + (kind_ == 1 ? .03 * g : .015);
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.17, .145, .115), d * .62); roughnessFactor = mix(roughnessFactor, .92, d * .8); metalnessFactor *= 1. - d; cc_ *= 1. - .85 * d; ccr_ += .25 * d; if (kind_ == 1) alpha_ = min(1., alpha_ + d * .5); }
-#endif`;
-const FRAG_LIGHT = /* glsl */`
-material.clearcoat = cc_; material.clearcoatF0 = vec3(.055); material.clearcoatRoughness = min(max(ccr_, .045) + geometryRoughness, 1.); material.specularColor = vec3(F0_); material.specularColorBlended = mix(vec3(F0_), diffuseColor.rgb, metalnessFactor); material.specularF90 = kind_ == 6 ? .4 : 1.;`;
-const FRAG_ENV = /* glsl */`
-{ vec3 wn = inverseTransformDirection(normal, viewMatrix), wv = inverseTransformDirection(geometryViewDir, viewMatrix), wc = inverseTransformDirection(clearcoatNormal, viewMatrix), R_ = reflect(-wv, wn), Rc_ = reflect(-wv, wc); float o_, k_ = 0.;
-#ifdef STREET
-  k_ = stNear(vWp); if (k_ > 0.) { vec3 a_ = stMirror(vWp, normalize(mix(R_, wn, pow(material.roughness, 4.))), stLod(material.roughness)), b_ = cc_ > .01 ? stMirror(vWp, Rc_, stLod(material.clearcoatRoughness)) : vec3(0.); if (k_ < 1.) { a_ = mix(street_(radiance, R_, vWp, material.roughness), a_, k_); b_ = mix(street_(clearcoatRadiance, Rc_, vWp, material.clearcoatRoughness), b_, k_); } radiance = a_ * sky_; clearcoatRadiance = b_ * sky_; }
-#endif
-  if (k_ <= 0.) { radiance = street_(radiance, R_, vWp, material.roughness) * sky_; if (cc_ > .01) clearcoatRadiance = street_(clearcoatRadiance, Rc_, vWp, material.clearcoatRoughness) * sky_; }
-  irradiance = shadeLight(irradiance, wn, vWp, o_) * sky_;
-#ifndef STREET
-  irradiance *= mix(vec3(.62, .56, .5), vec3(1.), smoothstep(-.6, .7, wn.y));
-#endif
-  float rim_ = pow(1. - max(dot(normal, geometryViewDir), 0.), 3.);
-  if (kind_ == 7) irradiance *= vec3(1.09, 1.0, .96); if (fz_ > 0.) irradiance *= 1. + rim_ * fz_ * 1.4; }`;
-const FRAG_OUT = /* glsl */`
-outgoingLight += diffuseColor.rgb * vec3(1., .78, .5) * lit_ * uNight * 1.7;
-if (kind_ == 1) { float k = max(dot(normal, geometryViewDir), 0.), F = F0_ + (1. - F0_) * pow(1. - k, 5.); outgoingLight = totalDiffuse * alpha_ + totalSpecular; diffuseColor.a = clamp(alpha_ + (1. - alpha_) * F, 0., 1.); } else diffuseColor.a = 1.;
-#include <opaque_fragment>`;
+const street_ = Fn(([L, r, p, rough]) => { const a = atan(r.z, r.x).mul(3.2).add(dot(p.xz, vec2(.021, .017))), b = floor(a), e = h31_(vec3(b, 3, 7)).mul(.22).add(.34), s = rough.mul(.5).add(.02), k = smoothstep(e.sub(s), e.add(s), r.y);
+  const w = vec2(fract(a.mul(2.5)), fract(r.y.mul(4.4).div(e))), win = smoothstep(.28, .33, w.x).mul(smoothstep(.67, .72, w.x).oneMinus()).mul(smoothstep(.2, .25, w.y)).mul(smoothstep(.73, .78, w.y).oneMinus()).mul(smoothstep(.05, .5, rough).oneMinus()).mul(step(0, r.y));
+  const wall = L.mul(mix(vec3(.50, .44, .36), vec3(.42, .35, .25), h31_(vec3(b, 9, 1)))).mul(win.mul(.34).oneMinus()), gr = L.mul(mix(.75, .4, smoothstep(-.7, 0, r.y).oneMinus())), hz = rough.mul(.3).add(.05); return mix(mix(gr, wall, smoothstep(hz.negate(), hz, r.y)), L, k.mul(step(0, r.y))); });
 
+/** The instance colour is folded in by hand: only the paint takes it. */
+class VehicleMaterial extends THREE.MeshPhysicalNodeMaterial {
+  setupDiffuseColor(builder) { const ic = builder.object.instanceColor; builder.object.instanceColor = null; super.setupDiffuseColor(builder); builder.object.instanceColor = ic; }
+}
 const made = new Map(); let tex = null;
 /** dirt: road dust towards the ground (vehicles standing on y = 0). One material per setting, shared by everybody. */
 export function vehicleMaterial({ dirt = true } = {}) {
   const key = dirt ? 'd' : 'c'; if (made.has(key)) return made.get(key); tex ??= atlas();
-  const m = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: .5, metalness: 0, clearcoat: 1, clearcoatRoughness: .05 });
+  const m = new VehicleMaterial({ vertexColors: false, roughness: .5, metalness: 0, clearcoat: 1, clearcoatRoughness: .05 });
   // opaque parts have alpha 1; glass comes last in every model, so it lies over the cabin behind it
   m.transparent = true; m.depthWrite = true; m.blending = THREE.CustomBlending; m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor; m.blendSrcAlpha = THREE.OneFactor; m.blendDstAlpha = THREE.OneFactor;
-  m.defines.OWN_SHADE = ''; if (dirt) m.defines.DIRT = '';
-  wire(m, (s) => {
-    s.uniforms.tAtlas = { value: tex };
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + VERT_PARS).replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>' + VERT_NORMAL)
-      .replace('#include <begin_vertex>', '#include <begin_vertex>' + VERT_POS).replace('#include <color_vertex>', '')
-      .replace('#include <project_vertex>', '#include <project_vertex>\n' + VERT_COLOR + '\nif (bias_ > .5) { vec4 q_ = projectionMatrix * vec4(mvPosition.xyz * .998, 1.); gl_Position.z = q_.z / q_.w * gl_Position.w; }');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + FRAG_PARS).replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>' + FRAG_SURF)
-      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nif (h_ != 0.) normal = bump_(-vViewPosition, normal, h_);').replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>' + FRAG_LIGHT)
-      .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>' + FRAG_ENV).replace('#include <opaque_fragment>', FRAG_OUT);
+  m.defines = { OWN_SHADE: '' }; if (dirt) m.defines.DIRT = '';
+  // ---- vertex: kind and flags
+  const aMat = attribute('aMat', 'vec3');
+  const V = Fn((builder) => { const f = aMat.x.toVar(), flag = (b) => { const y = step(b - .25, f); f.subAssign(y.mul(b)); return y; }, plate_ = flag(256), drive_ = flag(128), taxi_ = flag(64), bias_ = flag(32), spin_ = flag(16), inst = builder.object.isInstancedMesh;
+    const seed_ = inst ? floor(fract(sin(float(instanceIndex).mul(12.99)).mul(437.5)).mul(16)) : float(0), mt = vec3(f, aMat.y, aMat.z).toVar(); // the plate's letters per car
+    If(spin_.greaterThan(.5), () => { mt.yz.assign(vec2(0, .35)); }); If(drive_.greaterThan(.5), () => { mt.y.assign(0); }); If(plate_.greaterThan(.5), () => { mt.yz.addAssign(vec2(mod(seed_, 2).mul(.5), floor(mod(seed_, 16).mul(.5)).mul(108 / 1024))); });
+    return vec4(mt, taxi_); });
+  const vM = varying(V(), 'vMt'), vMt = vM.xyz, vOp = varying(positionGeometry, 'vOp');
+  // taxi parts stay hidden: no taxis in this yard (discarded in the fragment, see below)
+  // ---- fragment: the surface by kind
+  const kind_ = property('float', 'kind_'), cc_ = property('float', 'cc_'), ccr_ = property('float', 'ccr_'), h_ = property('float', 'h_'), F0_ = property('float', 'F0_'), alpha_ = property('float', 'alpha_'), fz_ = property('float', 'fz_'), sky_ = property('float', 'sky_'), lit_ = property('float', 'lit_'), rough_ = property('float', 'rough_'), metal_ = property('float', 'metal_'), glow_ = property('vec3', 'glow_');
+  wire(m, (m) => {
+    m.colorNode = Fn((builder) => {
+      vM.w.greaterThan(.5).discard(); const col = vertexColor().rgb.toVar(); if (builder.object.isInstancedMesh) If(vMt.x.lessThan(.5), () => { col.mulAssign(max(instanceColor, 0)); });
+      kind_.assign(floor(vMt.x.add(.5))); const pa_ = vMt.y; sky_.assign(select(kind_.equal(9), float(1), select(vMt.z.greaterThan(1), float(.5), vMt.z.oneMinus()))); lit_.assign(select(kind_.equal(9), float(0), max(vMt.z.sub(1), 0))); cc_.assign(0); ccr_.assign(.06); h_.assign(0); F0_.assign(.04); alpha_.assign(1); fz_.assign(0); glow_.assign(vec3(0)); rough_.assign(.5); metal_.assign(0);
+      const px_ = max(length(dFdx(vOp)), length(dFdy(vOp))), big_ = n3_(vOp.mul(5.3).add(11)), c = col;
+      If(kind_.equal(0), () => { rough_.assign(.46); metal_.assign(.12); cc_.assign(1); ccr_.assign(big_.mul(.05).add(.035)); })
+      .ElseIf(kind_.equal(1), () => { rough_.assign(.03); F0_.assign(.075); alpha_.assign(pa_); })
+      .ElseIf(kind_.equal(2), () => { rough_.assign(pa_.add(.2).add(big_.mul(.1))); metal_.assign(.95); })
+      .ElseIf(kind_.equal(3), () => { rough_.assign(pa_.mul(-.5).add(.86)); const k = smoothstep(.0004, .0016, px_).oneMinus(); If(k.greaterThan(.01), () => { h_.assign(n3_(vOp.mul(900)).mul(.00012).mul(k)); }); })
+      .ElseIf(kind_.equal(4), () => { rough_.assign(pa_.add(.5)); const k = smoothstep(.0004, .0014, px_).oneMinus(); If(k.greaterThan(.01), () => { h_.assign(n3_(vOp.mul(1100)).mul(.00004).mul(k)); }); })
+      .ElseIf(kind_.equal(5), () => { rough_.assign(.22); cc_.assign(1); glow_.assign(c.mul(pa_.mul(env.uNight).mul(5).add(max(pa_.sub(1), 0).mul(1.6)))); })
+      .ElseIf(kind_.equal(6), () => { rough_.assign(select(pa_.greaterThan(.5).and(pa_.lessThan(1.5)), .62, .94)); fz_.assign(.5); const k = select(pa_.lessThan(.5), smoothstep(.00025, .00075, px_).oneMinus(), smoothstep(.0003, .0014, px_).oneMinus());
+        c.mulAssign(n3_(vOp.mul(vec3(60, 45, 60))).mul(.4).add(.8));
+        If(k.greaterThan(.01), () => { If(pa_.lessThan(.5), () => { const q = vOp.mul(2900), w = sin(q.x.add(q.z)).mul(sin(q.y.sub(q.z.mul(.6)).add(q.x.mul(.4)))); h_.assign(w.mul(.00008).mul(k)); c.mulAssign(w.mul(.16).mul(k).add(1)); })
+          .ElseIf(pa_.lessThan(1.5), () => { const g = n3_(vOp.mul(620)).add(n3_(vOp.mul(1500)).mul(.5)); h_.assign(g.mul(.00022).mul(k)); c.mulAssign(g.mul(.24).add(.82)); })
+          .Else(() => { const q0 = vOp.xz.mul(330), q = fract(vec2(q0.x.add(floor(mod(q0.y, 2)).mul(.5)), q0.y)).sub(.5), o = smoothstep(.22, .34, length(q)).oneMinus(); h_.assign(o.mul(-.0006).mul(k)); c.mulAssign(o.mul(.62).mul(k).oneMinus()); }); }); })
+      .ElseIf(kind_.equal(7), () => { rough_.assign(big_.mul(.12).add(.5)); F0_.assign(.032); const k = smoothstep(.0003, .0012, px_).oneMinus(), g = n3_(vOp.mul(vec3(700, 420, 520))), b = n3_(vOp.mul(85)); h_.assign(g.mul(.00009).add(b.mul(.00012)).mul(k)); c.mulAssign(vec3(1.03, .97, .94).mul(b.mul(.2).add(g.mul(.08)).add(.86))); })
+      .ElseIf(kind_.equal(8), () => { const a = n3_(vec3(vOp.x.mul(95), vOp.y.mul(7), vOp.z.mul(95))), b = n3_(vec3(vOp.x.mul(21), vOp.y.mul(2.4), vOp.z.mul(21))), s = a.mul(.55).add(b.mul(.45)); c.mulAssign(mix(vec3(.62, .56, .5), vec3(1.25, 1.2, 1.1), s)); rough_.assign(.55); cc_.assign(.35); ccr_.assign(.25); h_.assign(a.mul(.0002).mul(smoothstep(.001, .004, px_).oneMinus())); })
+      .Else(() => { const g = max(c.r.sub(1), 0), t = texture(tex, vMt.yz).rgb; c.assign(min(c, vec3(1)).mul(t)); If(g.greaterThan(0), () => { glow_.addAssign(t.mul(select(g.greaterThan(.7), float(1.1), env.uNight.mul(1.3)))); }); rough_.assign(.5); cc_.assign(.2); ccr_.assign(.25); });
+      if (dirt) { const g = n3_(vOp.mul(vec3(9, 14, 9))).mul(.6).add(n3_(vOp.mul(vec3(38, 22, 38))).mul(.4)), lo = smoothstep(.12, .95, vOp.y).oneMinus(), d = clamp(lo.mul(lo).mul(.75).add(g.mul(.5)).sub(.35), 0, .7).mul(select(kind_.equal(1), .25, select(kind_.equal(6).or(kind_.equal(5)), .3, 1))).add(select(kind_.equal(1), g.mul(.03), float(.015)));
+        c.assign(mix(c, vec3(.17, .145, .115), d.mul(.62))); rough_.assign(mix(rough_, .92, d.mul(.8))); metal_.mulAssign(d.oneMinus()); cc_.mulAssign(d.mul(.85).oneMinus()); ccr_.addAssign(d.mul(.25)); If(kind_.equal(1), () => { alpha_.assign(min(1, alpha_.add(d.mul(.5)))); }); }
+      return vec4(c, 1);
+    })();
+    m.roughnessNode = rough_; m.metalnessNode = metal_; m.emissiveNode = glow_; m.clearcoatNode = cc_; m.clearcoatRoughnessNode = min(max(ccr_, .045).add(getGeometryRoughness()), 1); m.specularColorNode = vec3(F0_); m.specularIntensityNode = float(1);
+    m.normalNode = Fn(() => { const n = normalViewGeometry; return select(h_.notEqual(0), bump_(positionView, n, h_), n); })();
+    // what the paint mirrors and the light in the shade
+    m._before = (c, b, lm) => { const wn = normalWorld, wv = normalize(env.uEye.sub(positionWorld)), R_ = reflect(wv.negate(), wn), rr = roughness, ccr = clearcoatRoughness, cR = lm.clearcoatRadiance;
+      if (look.street) { const k_ = stNear(positionWorld); If(k_.greaterThan(0), () => { const a_ = stMirror(positionWorld, normalize(mix(R_, wn, pow(rr, 4))), stLod(rr)).toVar(), b_ = select(cc_.greaterThan(.01), stMirror(positionWorld, R_, stLod(ccr)), vec3(0)).toVar(); If(k_.lessThan(1), () => { a_.assign(mix(street_(c.radiance, R_, positionWorld, rr), a_, k_)); b_.assign(mix(street_(cR, R_, positionWorld, ccr), b_, k_)); }); c.radiance.assign(a_.mul(sky_)); cR.assign(b_.mul(sky_)); }).Else(() => { c.radiance.assign(street_(c.radiance, R_, positionWorld, rr).mul(sky_)); cR.assign(street_(cR, R_, positionWorld, ccr).mul(sky_)); }); }
+      else { c.radiance.assign(street_(c.radiance, R_, positionWorld, rr).mul(sky_)); If(cc_.greaterThan(.01), () => { cR.assign(street_(cR, R_, positionWorld, ccr).mul(sky_)); }); }
+      c.irradiance.assign(shadeLight(c.irradiance, wn, positionWorld).rgb.mul(sky_)); if (!look.street) c.irradiance.mulAssign(mix(vec3(.62, .56, .5), vec3(1), smoothstep(-.6, .7, wn.y)));
+      const rim_ = pow(max(dot(normalView, positionViewDirection), 0).oneMinus(), 3); If(kind_.equal(7), () => { c.irradiance.mulAssign(vec3(1.09, 1.0, .96)); }); If(fz_.greaterThan(0), () => { c.irradiance.mulAssign(rim_.mul(fz_).mul(1.4).add(1)); }); };
+    m._after = (c) => { m._rl = c.reflectedLight; };
+    m.outputNode = Fn(() => { const rl = m._rl, c = output.rgb.add(diffuseColor.rgb.mul(vec3(1, .78, .5)).mul(lit_).mul(env.uNight).mul(1.7)).toVar(), a = float(1).toVar();
+      If(kind_.equal(1), () => { const k = max(dot(normalView, positionViewDirection), 0), F = F0_.add(F0_.oneMinus().mul(pow(k.oneMinus(), 5))); c.assign(rl.directDiffuse.add(rl.indirectDiffuse).mul(alpha_).add(rl.directSpecular).add(rl.indirectSpecular)); a.assign(clamp(alpha_.add(alpha_.oneMinus().mul(F)), 0, 1)); });
+      return finish(c, a); })();
   }, 'vehicle' + key);
   made.set(key, m); return m;
 }
 let sh = null;
 /** Draws nothing itself: for the simple stand-ins that throw the shadows of detailed models. */
-export const shadowOnly = () => (sh ??= new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
+export const shadowOnly = () => (sh ??= new THREE.MeshBasicNodeMaterial({ colorWrite: false, depthWrite: false }));

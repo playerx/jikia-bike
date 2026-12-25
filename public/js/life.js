@@ -1,7 +1,8 @@
 // Everything that moves on its own: people, dogs, pigeons, traffic. Yaw here is counter-clockwise from north; the crowd counts clockwise, hence the minus signs.
 import * as THREE from 'three';
 import { crowd } from '../lib/render/crowd.js';
-import { env, wire } from '../lib/render/env.js';
+import { env, wire, noise } from '../lib/render/env.js';
+import { Fn, vec2, vec3, vec4, pow, max, dot, normalView, positionViewDirection, positionGeometry, diffuseColor } from 'three/tsl';
 import { vehicleMaterial } from '../lib/render/vehiclemat.js';
 import { pigeon } from '../lib/models/clutter.js';
 import { mat4, lying } from './world.js';
@@ -54,7 +55,7 @@ export function makeLife(scene, world, parts, low, L) {
   C.keep('stay', stay); for (const s of stay) if (!/sit/.test(s[4].move)) world.add({ x: s[0], z: s[2], r: .24 }); C.load();
 
   // ---- yard dogs with yellow ear tags
-  const fur = wire(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95 }), (s) => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vOp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvOp = position;'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vOp; uniform sampler2D tNoise; float fu(vec2 p) { return texture2D(tNoise, p).r; }').replace('#include <color_fragment>', '#include <color_fragment>\n{ vec3 q = vOp; float a = fu(vec2(q.x * 1.6 + q.y * 1.3, q.z * .35)) * .5 + fu(vec2(q.y * 3.1 - q.x * 2., q.z * .8 + .3)) * .5; diffuseColor.rgb *= .62 + .72 * a; }').replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n{ float r_ = pow(1. - max(dot(normal, geometryViewDir), 0.), 2.5); reflectedLight.indirectDiffuse += diffuseColor.rgb * irradiance * r_ * .5; }'); }, 'fur');
+  const fur = wire(new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: .95 }), (m) => { m.colorNode = Fn(() => { const q = positionGeometry, a = noise(vec2(q.x.mul(1.6).add(q.y.mul(1.3)), q.z.mul(.35))).mul(.5).add(noise(vec2(q.y.mul(3.1).sub(q.x.mul(2)), q.z.mul(.8).add(.3))).mul(.5)); return vec4(vec3(a.mul(.72).add(.62)), 1); })(); m._after = (c) => { const r_ = pow(max(dot(normalView, positionViewDirection), 0).oneMinus(), 2.5); c.reflectedLight.indirectDiffuse.addAssign(diffuseColor.rgb.mul(c.irradiance).mul(r_).mul(.5)); }; }, 'fur');
   const homes = [centroid(AREAS.find(a => a.n === 'dogs').p), [14.5, 34], [-22, 8], [76, -17], [-3, -108], [20, -60]], coats = [['#a8773c', '#d9c49c'], ['#1d1a18', '#8a5c2c'], ['#c9b793', '#8f6a3b'], ['#4a3626', '#b59c78'], ['#6e5d4b', '#cdbfa4'], ['#7a4a22', '#d6c7ab']], tagM = new THREE.MeshStandardMaterial({ color: '#d9ab17', roughness: .5 }); wire(tagM, null, 'tag');
   const dogs = homes.map((h, i) => { const q = dogParts(...coats[i], 50 + i), g = new THREE.Group(), mk = (geo, p, m = fur) => { const o = new THREE.Mesh(geo, m); o.castShadow = o.receiveShadow = true; p.add(o); return o; }; mk(q.body, g); const hd = new THREE.Group(); hd.position.set(0, .79, -.47); g.add(hd); mk(q.head, hd); mk(new THREE.BoxGeometry(.006, .03, .024), hd, tagM).position.set(.117, .09, .01); const legs = [[-.082, -.23], [.082, -.23], [-.088, .245], [.088, .245]].map(([x, z], j) => { const o = mk(j < 2 ? q.fore : q.hind, g); o.position.set(x, .425, z); return o; }); const tl = new THREE.Group(); tl.position.set(0, .60, .36); g.add(tl); mk(q.tail, tl); g.scale.setScalar(.92 + R() * .16); scene.add(g); return { g, hd, legs, tail: tl, x: h[0], z: h[1], home: h, yaw: R() * 6, v: 0, r: .3, sit: 0, bark: 0, ph: 0, tired: 0 }; });
   // ---- pigeons
