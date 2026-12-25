@@ -1,0 +1,15 @@
+import { chromium, devices } from 'playwright';
+const b = await chromium.launch({ args: ['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader'] });
+const ctx = await b.newContext({ ...devices['iPhone 13'] });
+const p = await ctx.newPage();
+p.on('pageerror', e => console.log('ERR', e.message));
+await p.goto('http://localhost:5173/?dpr=1');
+await p.waitForTimeout(5000);
+const probe = () => p.evaluate(() => { const g = document.getElementById('go'), r = g.getBoundingClientRect(), e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return { disabled: g.disabled, top: e && (e.id || e.tagName), rect: [r.x | 0, r.y | 0, r.width | 0, r.height | 0], coarse: matchMedia('(pointer:coarse)').matches, pad: getComputedStyle(document.getElementById('pad')).display, ready: document.body.classList.contains('ready') }; });
+console.log('loading', await probe());
+await p.waitForSelector('body.ready', { timeout: 500000 });
+console.log('ready', await probe());
+await p.tap('#go');
+await p.waitForTimeout(500);
+console.log('after tap riding =', await p.evaluate(() => document.body.classList.contains('riding')));
+await b.close();

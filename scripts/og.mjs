@@ -37,7 +37,8 @@ const badge = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630"
   <rect x="36" y="548" width="420" height="46" rx="10" fill="${coal}" opacity=".8"/>
   <text x="54" y="580" font-family="DejaVu Sans" font-size="24" fill="${cream}">Ride around Jikia House, Tbilisi · free in your browser</text>
 </svg>`;
-await sharp('scripts/og-shot.jpg').composite([{ input: Buffer.from(badge) }]).jpeg({ quality: 88 }).toFile('public/og-image.jpg');
+await sharp('scripts/og-shot.jpg').resize(1200, 630).composite([{ input: Buffer.from(badge) }]).jpeg({ quality: 90 }).toFile('public/og-image.jpg');
+await sharp('scripts/og-shot.jpg').resize(2400, 1260).jpeg({ quality: 84 }).toFile('public/splash.jpg'); // loading screen backdrop
 writeFileSync('public/favicon.svg', icon);
 await sharp(Buffer.from(icon)).resize(180).png().toFile('public/apple-touch-icon.png');
 await sharp(Buffer.from(icon)).resize(32).png().toFile('public/favicon-32.png');

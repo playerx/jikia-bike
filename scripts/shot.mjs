@@ -2,7 +2,7 @@
 import { chromium } from 'playwright';
 import { writeFileSync } from 'fs';
 const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-const p = await b.newPage({ viewport: { width: 1200, height: 630 } });
+const p = await b.newPage({ viewport: { width: 2400, height: 1260 } });
 p.on('pageerror', e => console.log('ERR', e.message));
 await p.goto('http://localhost:5173/?dpr=1');
 await p.waitForSelector('body.ready', { timeout: 500000 });
