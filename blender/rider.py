@@ -123,10 +123,10 @@ def build():
     for s, k in ((1, 'R'), (-1, 'L')):
         j = J(s)
         L.shell(tube(j['hip'], j['knee'], [(-0.03, 0.074, 0.08), (0.04, 0.088, 0.093), (0.14, 0.086, 0.09), (0.26, 0.079, 0.082), (0.36, 0.072, 0.075), (0.43, 0.066, 0.069), (0.47, 0.062, 0.065)], 20, 1.0, (0, 0, 1)), JEANS, CLOTH, ['thigh' + k, 'shin' + k])
-        L.shell(tube(j['knee'], j['ankle'], [(-0.04, 0.062, 0.064), (0.03, 0.066, 0.07, 0, 0.004), (0.12, 0.064, 0.068, 0, 0.006), (0.22, 0.06, 0.062, 0, 0.004), (0.30, 0.058, 0.06), (0.385, 0.057, 0.059), (0.415, 0.056, 0.058)], 20, 1.0, (0, 0, 1)), lambda i, jj, p: JEANS_D if i >= 6 else JEANS, CLOTH, ['thigh' + k, 'shin' + k, 'foot' + k])
+        L.shell(tube(j['knee'], j['ankle'], [(-0.04, 0.062, 0.064), (0.03, 0.066, 0.07, 0, 0.004), (0.12, 0.064, 0.068, 0, 0.006), (0.22, 0.06, 0.062, 0, 0.004), (0.30, 0.058, 0.06), (0.385, 0.057, 0.059), (0.415, 0.056, 0.058)], 20, 1.0, (0, 0, 1)), lambda i, jj, p: JEANS_D if i >= 6 else JEANS, CLOTH, ['thigh' + k, 'shin' + k])
         x0 = j['ankle'][0]; S = [(0.088, 0.024, -0.862), (0.078, 0.038, -0.828), (0.055, 0.044, -0.812), (0.02, 0.047, -0.808), (-0.03, 0.048, -0.818), (-0.08, 0.049, -0.834), (-0.125, 0.047, -0.85), (-0.16, 0.041, -0.864), (-0.19, 0.029, -0.878), (-0.205, 0.012, -0.886)]
-        L.shell([section(z, hw, top, -0.884, x0) for z, hw, top in S], lambda i, jj, p: '#3a3f4b' if (3 <= i <= 6 and p[1] > -0.83) else SHOE_U, LEATHER, ['shin' + k, 'foot' + k], sigma=0.05)  # upper, with a lighter tongue
-        L.shell([section(z, hw + 0.004, -0.882, FLOOR, x0, 0.5) for z, hw, top in S], SOLE, RUB, ['shin' + k, 'foot' + k], sigma=0.05)
+        L.shell([section(z, hw, top, -0.884, x0) for z, hw, top in S], lambda i, jj, p: '#3a3f4b' if (3 <= i <= 6 and p[1] > -0.83) else SHOE_U, LEATHER, ['foot' + k])  # upper, with a lighter tongue; the whole shoe rides on the foot bone
+        L.shell([section(z, hw + 0.004, -0.882, FLOOR, x0, 0.5) for z, hw, top in S], SOLE, RUB, ['foot' + k])
 
     # ---- head: neck, skull with beard, nose, eyes, brows, ears, beanie
     H = Group('Head'); HB = ['head']

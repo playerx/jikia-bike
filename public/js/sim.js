@@ -60,3 +60,19 @@ export class Bike {
     this.wheel += this.v * dt / .34; if (input.go > 0 && this.v > -.1) this.crank += Math.max(1.2, this.v) * dt * 1.05;
   }
 }
+
+/** On foot: tank controls like the bike (go forward, brake walks back, turn), one disc against the world. phase runs π per step for the gait. */
+export class Walker {
+  constructor(x = 0, z = 0, yaw = 0) { this.reset(x, z, yaw); }
+  reset(x, z, yaw) { Object.assign(this, { x, z, yaw, v: 0, phase: 0, dist: 0, amp: 0, run: 0, grade: 0, bump: 0, stepLen: .6 }); }
+  step(input, world) {
+    const dt = STEP, want = input.go * (input.run ? 4.4 : 2.0) - input.brake * 1.1;
+    this.v += (want - this.v) * Math.min(1, dt * (Math.abs(want) > Math.abs(this.v) ? 7 : 10)); if (!input.go && !input.brake && Math.abs(this.v) < .05) this.v = 0;
+    this.yaw += input.turn * dt * (3.0 - Math.min(1.3, Math.abs(this.v) * .3));
+    const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw); this.grade = (H(this.x + fx * .5, this.z + fz * .5) - H(this.x - fx * .5, this.z - fz * .5));
+    this.x += fx * this.v * dt; this.z += fz * this.v * dt; const [ox, oz] = world.push(this.x, this.z, .3); this.x += ox; this.z += oz; this.bump = Math.hypot(ox, oz);
+    const sp = Math.abs(this.v); this.dist += sp * dt; this.run += ((sp > 2.8 ? 1 : 0) - this.run) * Math.min(1, dt * 4);
+    this.stepLen = Math.min(.55 + .13 * sp, .8 + .25 * this.run); this.phase += Math.sign(this.v || 1) * sp * dt / this.stepLen * Math.PI; // phase runs π per step, 2π per gait cycle
+    this.amp += (Math.min(1, sp / 1.2) - this.amp) * Math.min(1, dt * 7);
+  }
+}
