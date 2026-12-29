@@ -3,8 +3,8 @@ import * as THREE from 'three'; import { bikeParts, riderArms, riderBody, bodyKi
 const V = (a) => new THREE.Vector3(...a), DOWN = new THREE.Vector3(0, -1, 0), UP = new THREE.Vector3(0, 1, 0), BACK = new THREE.Vector3(0, 0, 1), D = new THREE.Vector3(), D2 = new THREE.Vector3(), D3 = new THREE.Vector3(), X_ = new THREE.Vector3(), Y_ = new THREE.Vector3(), Z_ = new THREE.Vector3(), W = new THREE.Matrix4(), W2 = new THREE.Matrix4(), M3 = new THREE.Matrix4();
 const PI = Math.PI, TAU = PI * 2;
 const ARM_POLE = (q) => V([q * .75, -.7, .25]), LEG_POLE = (q) => V([q * .05, .3, -1]), SHIN = .385; // knee → ankle of the modelled rider; the game's shin (.46) reaches the sole
-/** The riders to pick from: the hand-built one (helmet and jacket, drawn in lib/models/bike.js) and the modelled ones (glTF in public/models, built by blender/*.py). */
-export const RIDERS = [{ id: 'beanie', name: 'Beanie', file: 'rider.glb' }, { id: 'ani', name: 'Ani', file: 'ani.glb' }, { id: 'classic', name: 'Classic' }];
+/** The riders to pick from, the first one is the default: the hand-built one (helmet and jacket, drawn in lib/models/bike.js) and the modelled ones (glTF in public/models, built by blender/*.py). */
+export const RIDERS = [{ id: 'ani', name: 'Ani', file: 'ani.glb' }, { id: 'beanie', name: 'Beanie', file: 'rider.glb' }, { id: 'classic', name: 'Classic' }];
 /** Where the elbow/knee crease of each bone faces in the rest pose of models/rider.glb (built by blender/rider.py in this same space). */
 const REST_HINT = { spine: BACK, head: BACK, upperR: ARM_POLE(1), lowerR: ARM_POLE(1), upperL: ARM_POLE(-1), lowerL: ARM_POLE(-1), thighR: LEG_POLE(1), shinR: LEG_POLE(1), thighL: LEG_POLE(-1), shinL: LEG_POLE(-1), footR: UP, footL: UP, handR: ARM_POLE(1), handL: ARM_POLE(-1) };
 /** The little display on the stem: speed, battery, motor level, distance. Drawn again only when a number changes. */
@@ -18,7 +18,7 @@ class Dash {
   }
 }
 export class Rider {
-  constructor(scene, who = 'beanie') {
+  constructor(scene, who = RIDERS[0].id) {
     const p = bikeParts(), A = riderArms(), C = closeArms(), B = riderBody(), m = vehicleMaterial({ dirt: false }); this.b = p.basis; const mk = (g, mat = m, par = this.g) => { const o = new THREE.Mesh(g, mat); o.castShadow = o.receiveShadow = true; par.add(o); return o; };
     this.g = new THREE.Group(); this.g.rotation.order = 'YXZ'; scene.add(this.g); const frame = mk(p.frame); this.head = new THREE.Group(); this.head.position.set(...this.b.head); this.head.rotation.x = this.b.tilt; this.g.add(this.head); this.bar = new THREE.Group(); this.head.add(this.bar); mk(p.fork, m, this.bar); this.fw = mk(p.frontWheel, m, this.bar); this.fw.position.set(...this.b.axle); this.rw = mk(p.rearWheel); this.rw.position.set(...this.b.rear); this.crank = mk(p.crank); this.crank.position.set(...this.b.bb); this.ped = [mk(p.pedal), mk(p.pedal)];
     this.dash = new Dash(); mk(p.screen, this.dash.m, this.bar).castShadow = false; this.behind = [mk(p.back), this.rw, this.crank, ...this.ped]; this.rearSh = mk(rearShadow(), shadowOnly()); this.rearSh.receiveShadow = false; this.bikeParts = [frame, this.head, this.rearSh, ...this.behind]; this.onFoot = false; this.eyeY = 1.6; this.sway = 0;
