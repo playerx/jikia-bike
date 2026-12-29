@@ -72,6 +72,34 @@ class Group:
             for j in range(n): self.f.append((base + i * n + j, base + i * n + (j + 1) % n, base + (i + 1) * n + (j + 1) % n, base + (i + 1) * n + j))
         if caps[0]: self.f.append(tuple(base + j for j in range(n)))
         if caps[1]: self.f.append(tuple(base + (m - 1) * n + j for j in range(n)))
+    def trousers(self, waist, leg, color, kind, crotch=-0.135, knee=0.06):
+        """One-piece trousers: waist rings (y, half width, half depth, centre z) down to the crotch, where the ring splits into two legs sharing its points.
+        leg: (y, half width, half depth, centre z). The waist stays with the spine, the seat goes over to the thigh below the hip, the knee bends softly."""
+        ss = lambda a, b, x: (lambda t: t * t * (3 - 2 * t))(max(0, min(1, (x - a) / (b - a)))); N, M = 28, 6
+        def weights(x, y, s=0):
+            f = ss(0.045, 0.215, -y); sh = ss(-knee, knee, -0.445 - y)  # thigh share by depth under the hip; shin share round the knee
+            wide = 0.05 * (1 - ss(0, 0.10, crotch - y)); right = ss(-wide, wide, x) if wide > 0.001 else (1.0 if s > 0 else 0.0)
+            w = {'spine': 1 - f}
+            for k, q in (('R', right), ('L', 1 - right)): w['thigh' + k] = f * q * (1 - sh); w['shin' + k] = f * q * sh
+            return {b: v for b, v in w.items() if v > 0.004}
+        def vert(p, s=0):
+            self.v.append(p); self.col.append(color(p)); self.mat.append(kind); self.bones.append(weights(p[0], p[1], s)); self.sig.append(1); return len(self.v) - 1
+        rings = [[vert(p) for p in ell(y, a, b, z, 0.86, N)] for y, a, b, z in waist]
+        for a, b in zip(rings, rings[1:]):
+            for j in range(N): self.f.append((a[j], a[(j + 1) % N], b[(j + 1) % N], b[j]))
+        self.f.append(tuple(rings[0])); last = rings[-1]; y0, _, d0, z0 = waist[-1]
+        seam = [vert((0, y0 - 0.022 * math.sin(PI * (m + 1) / (M + 1)), z0 + d0 * math.cos(PI * (m + 1) / (M + 1)))) for m in range(M)]  # between the legs, back to front
+        for s in (1, -1):
+            outer = [last[k] for k in (list(range(21, 28)) + list(range(0, 7)))] if s > 0 else [last[k] for k in range(20, 6, -1)]  # front, side, back
+            prev = outer + seam; start = [self.v[i] for i in prev]; n = len(prev)
+            for i, (y, a, b, z) in enumerate(leg):
+                t = ss(0, 0.13, y0 - y); cx = s * (0.088 + 0.012 * min(1, max(0, -y / 0.83))); ring = []
+                for j in range(n):
+                    w = math.radians(-117 + 18 * j); px, pz = cx + s * a * math.cos(w), z + b * math.sin(w); qx, _, qz = start[j]
+                    px = qx + (px - qx) * t; pz = qz + (pz - qz) * t; px = s * max(0.002, s * px); ring.append(vert((px, y, pz), s))
+                for j in range(n): self.f.append((prev[j], prev[(j + 1) % n], ring[(j + 1) % n], ring[j]))
+                prev = ring
+            self.f.append(tuple(prev))
     def build(self, rig):
         me = bpy.data.meshes.new(self.name); me.from_pydata([B(p) for p in self.v], [], self.f); me.update()
         bm = bmesh.new(); bm.from_mesh(me); bmesh.ops.recalc_face_normals(bm, faces=bm.faces); bm.to_mesh(me); bm.free()
@@ -84,7 +112,7 @@ class Group:
         ob = bpy.data.objects.new(self.name, me); bpy.context.collection.objects.link(ob); ob.data.materials.append(MAT)
         groups = {}
         for i, (p, bl, sg) in enumerate(zip(self.v, self.bones, self.sig)):
-            ws = [(b, math.exp(-(segdist(p, BONES[b]) / sg) ** 2)) for b in bl]; t = sum(w for _, w in ws) or 1
+            ws = list(bl.items()) if isinstance(bl, dict) else [(b, math.exp(-(segdist(p, BONES[b]) / sg) ** 2)) for b in bl]; t = sum(w for _, w in ws) or 1
             for b, w in ws:
                 if w / t > 0.004 or len(ws) == 1: groups.setdefault(b, []).append((i, w / t))
         for b, lst in groups.items():
