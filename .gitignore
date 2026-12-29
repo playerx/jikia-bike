@@ -2,3 +2,4 @@ node_modules
 dist
 # Blender build output (renders, .blend); the exported model lives in public/models
 blender/out/
+blender/__pycache__/

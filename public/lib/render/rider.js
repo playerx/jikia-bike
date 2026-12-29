@@ -4,7 +4,7 @@ const V = (a) => new THREE.Vector3(...a), DOWN = new THREE.Vector3(0, -1, 0), UP
 const PI = Math.PI, TAU = PI * 2;
 const ARM_POLE = (q) => V([q * .75, -.7, .25]), LEG_POLE = (q) => V([q * .05, .3, -1]), SHIN = .385; // knee → ankle of the modelled rider; the game's shin (.46) reaches the sole
 /** The riders to pick from: the hand-built one (helmet and jacket, drawn in lib/models/bike.js) and the modelled ones (glTF in public/models, built by blender/*.py). */
-export const RIDERS = [{ id: 'beanie', name: 'Beanie', file: 'rider.glb' }, { id: 'classic', name: 'Classic' }];
+export const RIDERS = [{ id: 'beanie', name: 'Beanie', file: 'rider.glb' }, { id: 'ani', name: 'Ani', file: 'ani.glb' }, { id: 'classic', name: 'Classic' }];
 /** Where the elbow/knee crease of each bone faces in the rest pose of models/rider.glb (built by blender/rider.py in this same space). */
 const REST_HINT = { spine: BACK, head: BACK, upperR: ARM_POLE(1), lowerR: ARM_POLE(1), upperL: ARM_POLE(-1), lowerL: ARM_POLE(-1), thighR: LEG_POLE(1), shinR: LEG_POLE(1), thighL: LEG_POLE(-1), shinL: LEG_POLE(-1), footR: UP, footL: UP, handR: ARM_POLE(1), handL: ARM_POLE(-1) };
 /** The little display on the stem: speed, battery, motor level, distance. Drawn again only when a number changes. */
@@ -30,8 +30,10 @@ export class Rider {
   }
   /** Switch to rider `id` (see RIDERS); the model is fetched on first use and kept. */
   async setRider(id) {
-    const r = RIDERS.find((r) => r.id === id) ?? RIDERS[0], model = r.file ? (this.models[r.id] ??= await this.load(r.file)) : null; if (r.file && !model) return this.setRider('classic');
-    for (const [k, m] of Object.entries(this.models)) if (m) m.rig.visible = k === r.id; this.model = model; this.who = r.id;
+    const r = RIDERS.find((r) => r.id === id) ?? RIDERS[0], n = (this.switchN = (this.switchN ?? 0) + 1); let model = null;
+    if (r.file) { const loading = (this.models[r.id] ??= this.load(r.file)); /* one fetch per rider, even when asked twice while it is still on its way */ model = await loading; if (!model) { delete this.models[r.id]; return this.setRider('classic'); } }
+    if (n !== this.switchN) return this.who; // a later choice won while this one was loading
+    for (const [k, m] of Object.entries(this.models)) { const got = await m; if (got) got.rig.visible = k === r.id; } this.model = model; this.who = r.id;
     const drawn = !model; for (const o of [...this.body, ...Object.values(this.arm).flatMap((a) => [a.up, a.lo]), ...Object.values(this.leg).flatMap((l) => [l.th, l.sh])]) o.visible = drawn; this.park(this.onFoot); return r.id;
   }
   /** A rider modelled in Blender (blender/rider.py): six skinned meshes on a flat 14-bone rig in the bike's own space. Null if it cannot be fetched. */
