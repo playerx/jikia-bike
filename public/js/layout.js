@@ -1,6 +1,7 @@
 // Turns the traced map into placements (cars, trees, lamps, props) and collision shapes.
 // Pure data, no graphics: the robot test runs this file and sim.js outside the browser.
 import { BLOCKS, OTHERS, ROADS, AREAS, COURTS, PATHS, BOUNDS, START, LAP, PLACES, PLAY, TABLES, FENCES, BEDS, SHELTER, HOOPS } from './data.js';
+import { PITS3 } from './terrain.js';
 
 export function rng(seed) { let s = seed >>> 0; return () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 export const inPoly = (p, x, z) => { let c = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) { const [xi, zi] = p[i], [xj, zj] = p[j]; if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) c = !c; } return c; };
@@ -11,8 +12,8 @@ export const centroid = (p) => [p.reduce((s, a) => s + a[0], 0) / p.length, p.re
 // walk a polyline, calling fn(x, z, dirx, dirz, s) every step metres
 export function walk(p, step, start, fn) { let s = start, base = 0; for (let i = 1; i < p.length; i++) { const dx = p[i][0] - p[i - 1][0], dz = p[i][1] - p[i - 1][1], L = Math.hypot(dx, dz); if (!L) continue; while (s <= base + L) { const t = (s - base) / L; fn(p[i - 1][0] + dx * t, p[i - 1][1] + dz * t, dx / L, dz / L, s); s += step; } base += L; } return base; }
 
-const SOLID = [...BLOCKS, ...OTHERS];
-export const buildDist = (x, z) => { let d = 1e9; for (const b of SOLID) { d = Math.min(d, polyDist(x, z, b.p)); if (d === 0) return 0; } return d; };
+const SOLID = [...BLOCKS, ...OTHERS], KEEP_OUT = [...SOLID, ...PITS3]; // nothing is placed in the sunken walkways, but the bike may ride down into them
+export const buildDist = (x, z) => { let d = 1e9; for (const b of KEEP_OUT) { d = Math.min(d, polyDist(x, z, b.p)); if (d === 0) return 0; } return d; };
 const roadGap = (x, z, skip) => { let d = 1e9; for (const r of ROADS) if (r !== skip) d = Math.min(d, lineDist(x, z, r.p) - r.w / 2); return d; };
 const pathGap = (x, z) => { let d = 1e9; for (const p of PATHS) d = Math.min(d, lineDist(x, z, p)); return d; };
 const inBounds = (x, z, m = 0) => x > BOUNDS.x0 + m && x < BOUNDS.x1 - m && z > BOUNDS.z0 + m && z < BOUNDS.z1 - m;
@@ -80,6 +81,8 @@ export function makeLayout() {
   for (const l of lamps) circle(l.x, l.z, .1);
   for (const b of benches) for (const t of [-.6, 0, .6]) circle(b.x + Math.cos(b.yaw) * t, b.z - Math.sin(b.yaw) * t, .3);
   for (const f of FENCES) for (let i = 1; i < f.p.length; i++) walk([f.p[i - 1], f.p[i]], .4, 0, (x, z) => circle(x, z, .08));
+  // sunken walkways: the retaining wall, the dead end beside the stairs and the edge of the stairs
+  for (const q of PITS3) { const P = (s, d) => [q.a[0] + q.t[0] * s + q.n[0] * d, q.a[1] + q.t[1] * s + q.n[1] * d]; walk([P(0, q.W - .1), P(q.L, q.W - .1)], .4, 0, (x, z) => circle(x, z, .1)); for (const e of q.ends) { walk([P(e.s, .1), P(e.s, 1.25)], .35, 0, (x, z) => circle(x, z, .1)); walk([P(e.s + e.dir * .3, 1.3), P(e.s + e.dir * (e.len - .2), 1.3)], .4, 0, (x, z) => circle(x, z, .08)); } }
   for (const p of PLAY) for (const [a, b, r] of [[-2, 0, 1.1], [-.4, 0, .45], [2, -1, .15], [2, 1, .15], [3.6, -1, .15], [3.6, 1, .15]]) circle(p.at[0] + a * Math.cos(p.yaw) + b * Math.sin(p.yaw), p.at[1] - a * Math.sin(p.yaw) + b * Math.cos(p.yaw), r);
   for (const t of TABLES) circle(t[0], t[1], .9);
   for (const b of BEDS) circle(b[0], b[1], .9);

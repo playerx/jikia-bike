@@ -76,11 +76,13 @@ export function paneMaterial(T) {
 }
 
 /* Ground: two class pictures say what lies where, a third holds the painted lines. */
-export function groundMaterial(T, m1, m2, paint, B) {
+export function groundMaterial(T, m1, m2, paint, B, pits = []) {
   const m = new THREE.MeshStandardNodeMaterial({ roughness: .9 }); m.defines = { GLOSS: '' }; const W = B.x1 - B.x0;
   const wear = (i, q, gx, gy) => select(q.x.lessThan(0).or(q.y.lessThan(0)).or(q.x.greaterThan(1)).or(q.y.greaterThan(1)), vec4(0), texture(T.wear, vec2(mod(i, 4), floor(i.div(4))).add(clamp(q, .006, .994)).mul(.25)).grad(gx.mul(.25), gy.mul(.25)));
   return surface(m, 'jground', ({ gCol, gN, gGlow, gRough, gAO, gSp }) => {
-    const vWp = positionWorld, p = vWp.xz, mu = p.sub(vec2(B.x0, B.z0)).div(W), dist = length(vWp.sub(env.uEye)), nf = smoothstep(18, 60, dist).oneMinus(), big = fbm(p.mul(.07)), mid = fbm(p.mul(.6)), out_ = mu.x.lessThan(0).or(mu.y.lessThan(0)).or(mu.x.greaterThan(1)).or(mu.y.greaterThan(1)), a1 = select(out_, vec3(0), texture(m1, mu).rgb), a2 = select(out_, vec3(0), texture(m2, mu).rgb);
+    const vWp = positionWorld, p = vWp.xz, mu = p.sub(vec2(B.x0, B.z0)).div(W), dist = length(vWp.sub(env.uEye)), nf = smoothstep(18, 60, dist).oneMinus(), big = fbm(p.mul(.07)), mid = fbm(p.mul(.6));
+    for (const q of pits) { const rel = p.sub(vec2(q.a[0], q.a[1])), s_ = dot(rel, vec2(q.t[0], q.t[1])), d_ = dot(rel, vec2(q.n[0], q.n[1])); s_.greaterThan(0).and(s_.lessThan(q.L)).and(d_.greaterThan(0)).and(d_.lessThan(q.W)).discard(); } // the ground opens over the sunken walkways
+    const out_ = mu.x.lessThan(0).or(mu.y.lessThan(0)).or(mu.x.greaterThan(1)).or(mu.y.greaterThan(1)), a1 = select(out_, vec3(0), texture(m1, mu).rgb), a2 = select(out_, vec3(0), texture(m2, mu).rgb);
     const c = float(0).toVar(), best = max(0, float(1).sub(a1.r).sub(a1.g).sub(a1.b).sub(a2.r).sub(a2.g).sub(a2.b)).toVar(); for (const [v, k] of [[a1.r, 4], [a1.g, 1], [a1.b, 2], [a2.r, 3], [a2.g, 5], [a2.b, 6]]) If(v.greaterThan(best), () => { best.assign(v); c.assign(k); }); If(out_, () => { c.assign(select(big.greaterThan(.52), 4, 1)); });
     const fn0 = normalize(cross(dFdx(vWp), dFdy(vWp))), fn_ = fn0.mul(sign(fn0.y.add(1e-5))), lie_ = mix(.25, 1, smoothstep(.9982, .9996, fn_.y)), layer = float(11).toVar(), size = float(2.3).toVar(), bump = float(.9).toVar(), tint = vec3(.70, .685, .65).toVar(), mine = float(0).toVar(); gRough.assign(.86); // pavement slabs
     If(c.equal(1), () => { layer.assign(1); size.assign(2.6); bump.assign(.8); tint.assign(vec3(1.42, 1.38, 1.30)); gRough.assign(.87); }).ElseIf(c.equal(2), () => { mine.assign(1); size.assign(1.6); tint.assign(vec3(1.36, 1.33, 1.28)); bump.assign(.9); gRough.assign(.84); }).ElseIf(c.equal(3), () => { mine.assign(1); size.assign(1.6); tint.assign(vec3(1.48, 1.30, 1.13)); gRough.assign(.85); bump.assign(1); })

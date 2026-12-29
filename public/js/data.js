@@ -10,6 +10,7 @@ const N = (p) => [(p[0] - 697) * 0.5116 + 8.3, (p[1] - 456) * 0.5116 - 166.6];
 const m = (f, pts) => pts.map(f);
 
 export const BOUNDS = { x0: -190, x1: 300, z0: -335, z1: 155 };
+const centroid = (p) => [p.reduce((s, a) => s + a[0], 0) / p.length, p.reduce((s, a) => s + a[1], 0) / p.length];
 export const START = { ...(() => { const [x, z] = A([752, 610]); return { x, z }; })(), yaw: -0.13 };
 
 // ---- Blocks of the complex. shop: sides whose ground floor is shops (w,e,s,n)
@@ -20,7 +21,7 @@ export const BLOCKS = [
   { id: '3/5', p: m(A, [[929, 330], [982, 337], [970, 429], [917, 422]]), f: 7 },
   { id: '3/7', p: m(A, [[940, 245], [993, 252], [982, 337], [929, 330]]), f: 9 },
   { id: '3/4', p: m(A, [[800, 425], [855, 432], [834, 598], [779, 588]]), f: 9, shop: 'w' },
-  { id: '3/6', p: m(A, [[819, 285], [875, 293], [855, 432], [800, 425]]), f: 9, shop: 'w' },
+  { id: '3/6', p: m(A, [[819, 285], [875, 293], [855, 432], [800, 425]]), f: 9, shop: 'w', sunk: 1.2, pw: 3.4 }, // shops open onto a walkway 1.2 m below the street, behind a retaining wall with a railing (filmed 2026-12)
   { id: '3/8', p: m(A, [[839, 149], [893, 157], [875, 293], [819, 285]]), f: 9, shop: 'w' },
   { id: '3/9', p: m(A, [[860, -10], [916, -2], [893, 157], [839, 149]]), f: 9, shop: 'w' },
   { id: '3/14', p: m(A, [[693, 290], [747, 297], [727, 450], [672, 440]]), f: 9, shop: 'e' },
@@ -93,6 +94,9 @@ export const OTHERS = [
   { p: m(N, [[255, 120], [393, 135], [375, 345], [235, 330]]), f: 4, c: '#a8a49b', k: 'office' },
 ];
 export const CHURCH = S([1115, 234]);
+/** The sunken walkway in front of a block with `sunk`: a strip `pw` metres wide along its shop side. a = start corner, t = unit vector along it, n = unit normal away from the block, L and W its size, d its depth, p the polygon. */
+export const pitOf = (b) => { const c = centroid(b.p); for (let i = 0; i < b.p.length; i++) { const q = b.p[i], e = b.p[(i + 1) % b.p.length], L = Math.hypot(e[0] - q[0], e[1] - q[1]); let nx = (e[1] - q[1]) / L, nz = -(e[0] - q[0]) / L; const mx = (q[0] + e[0]) / 2, mz = (q[1] + e[1]) / 2; if ((mx - c[0]) * nx + (mz - c[1]) * nz < 0) { nx = -nx; nz = -nz; } const side = Math.abs(nx) > Math.abs(nz) ? (nx > 0 ? 'e' : 'w') : (nz > 0 ? 's' : 'n'); if (side !== b.shop) continue; const W = b.pw || 3.4; let a = q, t = [(e[0] - q[0]) / L, (e[1] - q[1]) / L]; if (t[0] * nz - t[1] * nx < 0) { a = e; t = [-t[0], -t[1]]; } /* same handedness as world.js edges(): along × normal points up */ return { b, a, t, n: [nx, nz], L, W, d: b.sunk, p: [q, e, [e[0] + nx * W, e[1] + nz * W], [q[0] + nx * W, q[1] + nz * W]] }; } };
+export const PITS = BLOCKS.filter(b => b.sunk).map(pitOf);
 
 // ---- Streets: w = carriageway width, s = surface, park = parked cars on [left,right]
 export const ROADS = [
@@ -205,7 +209,7 @@ export const BIZ = [
   { n: 'შტოში', t: 'pastry', at: [13.4, -57.0] },
   { n: 'აგრო მენ', t: 'greens', at: [9.0, -25.3] },
   { n: 'ანემონე', t: 'florist', at: [37.5, -73.4] },
-  { n: 'სივრცე ზეტი', t: 'office', at: [34.4, -48.7] },
+  { n: 'სივრცე ზეტი', t: 'office', at: [29.5, -42.5] }, // at the north end of the sunken walkway of 3/6 (mapped 7 m further north)
   { n: 'წიგნის სივრცე', t: 'books', at: [31.9, -30.9] },
   { n: 'Grid Construction', t: 'office', at: [37.3, -114.7] },
   { n: 'ნიბლე', t: 'cafe', at: [-9.5, -118.5] },
