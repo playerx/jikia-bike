@@ -5,6 +5,24 @@ const PI = Math.PI, TAU = PI * 2;
 const ARM_POLE = (q) => V([q * .75, -.7, .25]), LEG_POLE = (q) => V([q * .05, .3, -1]), SHIN = .385; // knee → ankle of the modelled rider; the game's shin (.46) reaches the sole
 /** The riders to pick from, the first one is the default: the hand-built one (helmet and jacket, drawn in lib/models/bike.js) and the modelled ones (glTF in public/models, built by blender/*.py). */
 export const RIDERS = [{ id: 'ani', name: 'Ani', file: 'ani.glb' }, { id: 'beanie', name: 'Beanie', file: 'rider.glb' }, { id: 'classic', name: 'Classic' }];
+// ---- human gait. One cycle u = 0..1 starts when this foot lands. On the ground the shoe is fixed to it (rolling over heel, then toe); the swing goes
+// smoothly through keys [part of the swing, ankle forward of the hips, ankle height, foot pitch (toe up +)]. Metres and radians, for legs of this rig.
+const HEEL = .085, TOE = .2, ANK = .075, mixN = (a, b, t) => a + (b - a) * t, ease = (x) => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
+const GAITS = {
+  walk: { duty: .585, travel: .99, lead: .30, strike: .30, flat: .16, off: .52, toeOff: -.95, pow: 1.5, keys: [[.12, -.43, .222, -.98], [.32, -.23, .196, -.60], [.52, .03, .130, -.17], [.72, .27, .104, .13], [.88, .385, .118, .31]] },
+  run: { duty: .32, travel: .86, lead: .215, strike: .10, flat: .12, off: .42, toeOff: -1.05, pow: 1.35, keys: [[.12, -.50, .305, -1.30], [.30, -.42, .420, -1.60], [.48, -.17, .400, -1.25], [.66, .15, .280, -.58], [.82, .345, .195, -.05], [.92, .350, .140, .10]] },
+};
+/** Ankle [forward, up] when the heel's spot on the ground is `heel` forward of the hips and the foot is pitched by th. */
+const ankleOf = (heel, th) => { const c = Math.cos(th), sn = Math.sin(th); return th >= 0 ? [heel + HEEL * c - ANK * sn, ANK * c + HEEL * sn] : [heel + HEEL + TOE - TOE * c - ANK * sn, ANK * c - TOE * sn]; };
+/** One foot of gait G at u: [ankle forward, ankle up, pitch]. cycle = metres covered in one cycle. */
+function footAt(G, u, cycle) {
+  const D = Math.min(G.duty, G.travel / cycle), T = D * cycle, h0 = T * G.lead, down = (s) => { const th = s < G.flat ? G.strike * (1 - ease(s / G.flat)) : s > G.off ? G.toeOff * ((s - G.off) / (1 - G.off)) ** G.pow : 0, [f, y] = ankleOf(h0 - T * s, th); return [f, y, th]; };
+  if (u < D) return down(u / D);
+  const k = T / G.travel, e = .02, r = (1 - D) / D, P0 = down(1), Pa = down(1 - e), P1 = down(0), Pb = down(e), K = [[0, ...P0], ...G.keys.map(([s, f, y, th]) => [s, f * k, ANK + (y - ANK) * mixN(.6, 1, k), th]), [1, ...P1]], s = (u - D) / (1 - D);
+  let i = 0; while (i < K.length - 2 && s > K[i + 1][0]) i++; const A = K[i], B = K[i + 1], h = B[0] - A[0], t = (s - A[0]) / h, out = [];
+  for (let c = 1; c < 4; c++) { const m0 = i ? (B[c] - K[i - 1][c]) / (B[0] - K[i - 1][0]) : clamp((P0[c - 1] - Pa[c - 1]) / e * r, -4, 4), m1 = i < K.length - 2 ? (K[i + 2][c] - A[c]) / (K[i + 2][0] - A[0]) : clamp((Pb[c - 1] - P1[c - 1]) / e * r, -4, 4), t2 = t * t, t3 = t2 * t; out.push((2 * t3 - 3 * t2 + 1) * A[c] + (t3 - 2 * t2 + t) * h * m0 + (3 * t2 - 2 * t3) * B[c] + (t3 - t2) * h * m1); }
+  return out;
+}
 /** Where the elbow/knee crease of each bone faces in the rest pose of models/rider.glb (built by blender/rider.py in this same space). */
 const REST_HINT = { spine: BACK, head: BACK, upperR: ARM_POLE(1), lowerR: ARM_POLE(1), upperL: ARM_POLE(-1), lowerL: ARM_POLE(-1), thighR: LEG_POLE(1), shinR: LEG_POLE(1), thighL: LEG_POLE(-1), shinL: LEG_POLE(-1), footR: UP, footL: UP, handR: ARM_POLE(1), handL: ARM_POLE(-1) };
 /** The little display on the stem: speed, battery, motor level, distance. Drawn again only when a number changes. */
@@ -52,29 +70,24 @@ export class Rider {
   /** Leave the bike standing at (x, y, z, yaw) or pick it up again. */
   park(on, x, y, z, yaw) { this.onFoot = on; this.parked.visible = on; if (on && x !== undefined) { this.parked.position.set(x, y, z); this.parked.rotation.set(0, yaw, .13); } for (const o of this.bikeParts) o.visible = !on; const R = this.model; if (R?.parts.Hands) R.parts.Hands.visible = on; for (const k of ['R', 'L']) { const a = this.arm[k]; a.idx.visible = !on; a.hand.visible = !on || !R; } this.cam.init = false; }
   pose(p, sim, dt) { if (p.walk) return this.walk(p, p.walk, dt); this.ride(p, sim, dt); }
-  /** On foot. One gait cycle = two steps (phase 2π): each leg stands for `fs` of it and swings for the rest; the pelvis bobs, sways and
-   *  turns with the legs, the trunk counter-turns, arms swing against the legs and bend as they come forward. Standing still, he breathes. */
+  /** On foot: feet from footAt(), walking and running mixed by w.run. The hips are highest over the standing leg when walking and lowest there when
+   *  running (the leg gives, then throws the body up); pelvis and trunk turn against each other, arms swing against the legs. Standing still, he breathes. */
   walk(p, w, dt) {
-    const g = this.g, third = this.mode > 0, R = this.model?.bones, A = w.amp, run = w.run, t = (this.t = (this.t ?? 0) + dt), frac = (x) => x - Math.floor(x), u0 = frac(w.phase / TAU);
-    const S = Math.min(.42, .62 * w.stepLen) * A, fs = A > .02 ? clamp(S / (w.stepLen * A), .36, .62) : .62; /* while planted the heel travels 2S back under the body at the body's speed, so the stance fraction follows from how far a leg reaches: fast steps leave the ground */
-    const HF = -.6 * S, HB = 1.4 * S /* heel at strike and at toe-off: less reach in front, more behind */, lift = (.03 + .1 * run) * A, idle = 1 - A, breath = idle * Math.sin(t * 1.9), wsh = idle * Math.sin(t * .47);
-    const bob = -(.017 + .02 * run) * A * Math.cos(TAU * 2 * (u0 - .05)) + .004 * breath, swayX = .02 * A * Math.sin(TAU * (u0 - .05)) + .014 * wsh, pyaw = -.13 * A * Math.sin(TAU * (u0 + .05)), proll = .05 * A * Math.sin(TAU * (u0 + .05)) + .02 * wsh;
-    const hipY = .865 - .02 * A - .03 * run + bob, lean = .035 + .05 * A + .17 * run + .01 * breath;
-    g.position.set(p.x, p.y, p.z); g.rotation.set(0, -p.yaw, 0); this.eyeY = hipY + .70; this.sway = swayX; if (dt > 0) this.turn = damp(this.turn, clamp(this.look.x * .5, -.6, .6), 4, dt);
-    const hip = V([swayX, hipY, 0]), pm = new THREE.Matrix4().makeTranslation(hip.x, hip.y, hip.z).multiply(W2.makeRotationY(pyaw)).multiply(W2.makeRotationZ(proll)), tm = new THREE.Matrix4().makeTranslation(hip.x, hip.y, hip.z).multiply(W2.makeRotationY(-.35 * pyaw)).multiply(W2.makeRotationZ(-.3 * proll)).multiply(W2.makeRotationX(-lean));
-    // the foot by where it touches the ground: heel strike toe up, flat, then the heel lifts and the ankle rolls forward over the toe (HEEL behind the ankle, TOE in front)
-    const HEEL = .085, TOE = .2, ANK = .075, ankleOf = (heelZ, th) => { const c = Math.cos(th), sn = Math.sin(th); return th >= 0 ? [ANK * c + HEEL * sn, heelZ + ANK * sn - HEEL * c] : [ANK * c - TOE * sn, heelZ - HEEL - TOE + ANK * sn + TOE * c]; }; // → [y, z] of the ankle
-    for (const [q, k] of [[1, 'R'], [-1, 'L']]) { const u = frac(u0 + (q > 0 ? 0 : .5)), a = this.arm[k], L = this.leg[k]; let ay, az, pitch; // pitch: toe up is positive
-      if (u < fs) { const s = u / fs; pitch = (s < .2 ? .2 * (1 - s / .2) : s > .5 ? -.7 * ((s - .5) / .5) ** 1.3 : 0) * A; [ay, az] = ankleOf(HF + (HB - HF) * s, pitch); }
-      else { const v = (u - fs) / (1 - fs), e = .5 - .5 * Math.cos(PI * v), [y0, z0] = ankleOf(HB, -.7 * A), [y1, z1] = ankleOf(HF, .2 * A); pitch = (-.7 * (1 - v) ** 2 + .2 * v ** 2) * A; ay = y0 + (y1 - y0) * e + lift * Math.sin(PI * Math.pow(v, .8)); az = z0 + (z1 - z0) * e; }
-      const h = V([q * RIDER.hip[0], -.005, 0]).applyMatrix4(pm), ankle = V([q * .105 + swayX * .3, ay, az]), reach = ankle.distanceTo(h); if (reach > .815) ankle.lerp(h, 1 - .815 / reach); /* a leg can only be so long */
+    const g = this.g, third = this.mode > 0, R = this.model?.bones, A = w.amp, run = w.run, t = (this.t = (this.t ?? 0) + dt), frac = (x) => x - Math.floor(x), u0 = frac(w.phase / TAU), cyc = 2 * w.stepLen, wr_ = (a, b) => mixN(a, b, run), cs = (at, n = 1) => Math.cos(TAU * n * (u0 - at));
+    const idle = 1 - A, breath = idle * Math.sin(t * 1.9), wsh = idle * Math.sin(t * .47), size = Math.min(1, w.stepLen / .84), bob = A * wr_(.023 * size * size * cs(.30, 2), -.036 * cs(.15, 2));
+    const swayX = A * wr_(.022, .010) * cs(.30) + .014 * wsh, pyaw = A * wr_(.11, .13) * cs(0), proll = A * wr_(.05, .06) * cs(.20) + .02 * wsh, tyaw = -A * wr_(.07, .17) * cs(.03);
+    const hipY = mixN(.868, wr_(.871, .848), A) + bob + .004 * breath, lean = .03 + A * wr_(.035, .15) + A * wr_(.012, .025) * cs(.1, 2) + .01 * breath;
+    g.position.set(p.x, p.y, p.z); g.rotation.set(0, -p.yaw, 0); this.eyeY = hipY - .6 * bob + .70; this.sway = swayX; if (dt > 0) this.turn = damp(this.turn, clamp(this.look.x * .5, -.6, .6), 4, dt);
+    const hip = V([swayX, hipY, 0]), pm = new THREE.Matrix4().makeTranslation(hip.x, hip.y, hip.z).multiply(W2.makeRotationY(pyaw)).multiply(W2.makeRotationZ(proll)), tm = new THREE.Matrix4().makeTranslation(hip.x, hip.y, hip.z).multiply(W2.makeRotationY(tyaw)).multiply(W2.makeRotationZ(-.35 * proll)).multiply(W2.makeRotationX(-lean));
+    for (const [q, k] of [[1, 'R'], [-1, 'L']]) { const u = frac(u0 + (q > 0 ? 0 : .5)), a = this.arm[k], L = this.leg[k], fw = footAt(GAITS.walk, u, cyc), fr = run > .001 ? footAt(GAITS.run, u, cyc) : fw, [ff, fy, fp] = fw.map((x, i) => wr_(x, fr[i]));
+      const pitch = fp * A, h = V([q * RIDER.hip[0], -.005, 0]).applyMatrix4(pm), ankle = V([q * mixN(.1, wr_(.085, .068), A) + swayX * .3 * idle, Math.max(mixN(ANK, fy, A), ANK * Math.cos(pitch) + Math.max(HEEL * Math.sin(pitch), -TOE * Math.sin(pitch))) /* never through the ground */, -ff * A]), reach = ankle.distanceTo(h); if (reach > .822) ankle.lerp(h, 1 - .822 / reach); /* a leg can only be so long */
       const LP = LEG_POLE(q), kn = elbow(h, ankle, .44, SHIN, LP), d = ankle.clone().sub(kn).normalize(), sole = ankle.clone().addScaledVector(d, .46 - SHIN);
-      const amp = A * (.4 + .35 * run), al = amp * Math.cos(TAU * u) /* shoulder swing, back is positive */, bend = .22 + .5 * Math.max(0, -al / (amp || 1)) * A + 1.15 * run, a2 = al - bend;
-      const S_ = V([q * RIDER.shoulder[0], RIDER.shoulder[1], 0]).applyMatrix4(tm), d1 = V([q * .13, -Math.cos(al), Math.sin(al)]).normalize(), E = S_.clone().addScaledVector(d1, .30), d2 = V([q * .04 - q * .16 * Math.max(0, -al), -Math.cos(a2), Math.sin(a2)]).normalize(), wr = E.clone().addScaledVector(d2, .27);
+      const c0 = Math.cos(TAU * (u - .02)), c1 = Math.cos(TAU * (u - .07)) /* the forearm trails the upper arm a little */, al = A * wr_(.36 * c0 - .02, .54 * c0 + .20) /* shoulder, back is positive */, bend = .16 + A * wr_(.20 - .20 * c1, 1.42 - .20 * c1), a2 = al - bend, fwd = Math.max(0, -Math.sin(a2));
+      const S_ = V([q * RIDER.shoulder[0], RIDER.shoulder[1], 0]).applyMatrix4(tm), d1 = V([q * (.12 + .10 * run * A), -Math.cos(al), Math.sin(al)]).applyAxisAngle(UP, tyaw).normalize(), E = S_.clone().addScaledVector(d1, .30), d2 = V([q * (.05 - fwd * wr_(.16, .34)), -Math.cos(a2), Math.sin(a2)]).applyAxisAngle(UP, tyaw).normalize(), wr = E.clone().addScaledVector(d2, .27);
       if (R) { this.set('upper' + k, S_, D2.copy(E).sub(S_).normalize(), ARM_POLE(q)); this.set('lower' + k, E, D2.copy(d2), ARM_POLE(q)); this.set('hand' + k, wr, D2.copy(d2), ARM_POLE(q));
         const f0 = R['foot' + k].dir, c = Math.cos(pitch), sn = Math.sin(pitch); this.set('thigh' + k, h, D3.copy(kn).sub(h).normalize(), LP); this.set('shin' + k, kn, d, LP); this.set('foot' + k, ankle, D.set(f0.x, f0.y * c - f0.z * sn, f0.y * sn + f0.z * c), UP); }
       else { this.bone(a.up, S_, E); this.bone(a.lo, E, wr); a.up.visible = third; this.bone(L.th, h, kn); this.bone(L.sh, kn, sole); a.hand.quaternion.setFromUnitVectors(D3.copy(V(HAND.wrist)).normalize(), D.copy(d2).negate()); a.hand.position.copy(wr).addScaledVector(d2, .087); /* the fist hangs on from the wrist */ } }
-    const hm = W.copy(tm).multiply(W2.makeTranslation(...RIDER.neck)).multiply(W2.makeRotationY(-this.turn + .2 * pyaw)).multiply(W2.makeRotationX(lean * .85)).multiply(W2.makeRotationZ(.2 * proll));
+    const hm = W.copy(tm).multiply(W2.makeTranslation(...RIDER.neck)).multiply(W2.makeRotationY(-this.turn - .85 * tyaw)).multiply(W2.makeRotationX(lean * .85)).multiply(W2.makeRotationZ(.3 * proll));
     if (R) { tm.extractBasis(X_, Y_, Z_); this.set('spine', hip, D2.copy(Y_), D3.copy(Z_)); hm.extractBasis(X_, Y_, Z_); this.set('head', D.setFromMatrixPosition(hm), D2.copy(Y_), D3.copy(Z_)); const P = this.model.parts; P.Torso.visible = P.Head.visible = P.ArmUpper.visible = third; }
     else { this.body[0].matrixAutoUpdate = this.body[1].matrixAutoUpdate = false; this.body[0].matrix.copy(tm); this.body[1].matrix.copy(hm); this.body.forEach((o) => { o.visible = third; o.matrixWorldNeedsUpdate = true; }); }
   }

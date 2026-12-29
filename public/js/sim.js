@@ -71,8 +71,8 @@ export class Walker {
     this.yaw += input.turn * dt * (3.0 - Math.min(1.3, Math.abs(this.v) * .3));
     const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw); this.grade = (H(this.x + fx * .5, this.z + fz * .5) - H(this.x - fx * .5, this.z - fz * .5));
     this.x += fx * this.v * dt; this.z += fz * this.v * dt; const [ox, oz] = world.push(this.x, this.z, .3); this.x += ox; this.z += oz; this.bump = Math.hypot(ox, oz);
-    const sp = Math.abs(this.v); this.dist += sp * dt; this.run += ((sp > 2.8 ? 1 : 0) - this.run) * Math.min(1, dt * 4);
-    this.stepLen = Math.min(.55 + .13 * sp, .8 + .25 * this.run); this.phase += Math.sign(this.v || 1) * sp * dt / this.stepLen * Math.PI; // phase runs π per step, 2π per gait cycle
-    this.amp += (Math.min(1, sp / 1.2) - this.amp) * Math.min(1, dt * 7);
+    const sp = Math.abs(this.v); this.dist += sp * dt; this.run += ((sp > 2.5 ? 1 : 0) - this.run) * Math.min(1, dt * 4);
+const wl = Math.min(.88, .42 + .21 * sp), rl = .55 + .205 * sp; this.stepLen = wl + (rl - wl) * this.run; /* as people do: about 2.4 steps a second walking briskly, 3 running, faster means longer steps */ this.phase += Math.sign(this.v || 1) * sp * dt / this.stepLen * Math.PI; // phase runs π per step, 2π per gait cycle
+    this.amp += (Math.min(1, sp / .8) - this.amp) * Math.min(1, dt * 7);
   }
 }
