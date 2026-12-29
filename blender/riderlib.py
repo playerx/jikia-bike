@@ -123,10 +123,10 @@ def render(prefix):
     tgt = bpy.data.objects.new('Tgt', None); bpy.context.collection.objects.link(tgt)
     cam = bpy.data.cameras.new('Cam'); cam.lens = 60; co = bpy.data.objects.new('Cam', cam); bpy.context.collection.objects.link(co); sc.camera = co
     c = co.constraints.new('TRACK_TO'); c.target = tgt; c.track_axis = 'TRACK_NEGATIVE_Z'; c.up_axis = 'UP_Y'
-    views = {'front': ((0, 0.0, -4.0), (0, -0.03, 0), 60), 'quarter': ((2.8, 0.1, -2.9), (0, -0.03, 0), 60), 'side': ((4.0, 0.0, 0.0), (0, -0.03, 0), 60), 'back': ((0, 0.0, 4.0), (0, -0.03, 0), 60), 'head': ((0.5, 0.75, -1.1), (0, 0.69, 0), 85)}
+    views = {'front': ((0, 0.0, -4.0), (0, -0.03, 0), 60), 'quarter': ((2.8, 0.1, -2.9), (0, -0.03, 0), 60), 'side': ((4.0, 0.0, 0.0), (0, -0.03, 0), 60), 'back': ((0, 0.0, 4.0), (0, -0.03, 0), 60), 'head': ((0.5, 0.75, -1.1), (0, 0.69, 0), 85), 'bust': ((0, 0.62, -1.7), (0, 0.55, 0), 75), 'face': ((0, 0.69, -1.1), (0, 0.675, 0), 120)}
     for name, (eye, at, lens) in views.items():
         co.location = B(eye); tgt.location = B(at); cam.lens = lens
-        if name == 'head': sc.render.resolution_x = 480; sc.render.resolution_y = 480
+        if name in ('head', 'bust', 'face'): sc.render.resolution_x = 480; sc.render.resolution_y = 480
         sc.render.filepath = f'{prefix}_{name}.png'; bpy.ops.render.render(write_still=True)
 
 
