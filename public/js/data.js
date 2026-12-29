@@ -45,8 +45,8 @@ export const BLOCKS = [
   { id: '3/32', p: m(B, [[806, 77], [862, 85], [841, 243], [786, 235]]), f: 9, shop: 'e' },
   { id: '3/38', p: m(N, [[628, 187], [664, 192], [656, 257], [620, 251]]), f: 8 },
   { id: 'annex-n', p: m(A, [[697, 447], [724, 451], [714, 513], [688, 509]]), f: 2, low: 1, shop: 'e' },
-  { id: 'annex-s', p: m(A, [[694, 527], [729, 531], [712, 667], [679, 663]]), f: 2, low: 1, shop: 'e' },
-  { id: '3a', p: m(A, [[285, 512], [337, 518], [330, 607], [275, 598]]), f: 1, low: 1, shop: 's' },
+  { id: 'annex-s', p: m(A, [[694, 527], [729, 531], [712, 667], [679, 663]]), f: 2, low: 1, shop: 'e', arcade: 1 }, // shops behind a colonnade facing the main street
+  { id: '3a', p: m(A, [[285, 512], [337, 518], [330, 607], [275, 598]]), f: 7, shop: 's', stone: 1 }, // ორი ნაბიჯი: brick shop floor, stone bands above (filmed 2026-12)
   { id: 'corner', p: m(A, [[341, 582], [409, 591], [405, 622], [336, 612]]), f: 1, low: 1, shop: 's' },
 ];
 
@@ -69,6 +69,7 @@ export const OTHERS = [
   { p: m(A, [[1208, 225], [1270, 210], [1285, 320], [1200, 355]]), f: 4, c: '#bfae96', k: 'plain' },
   { p: m(A, [[1218, 452], [1330, 436], [1394, 640], [1255, 672]]), f: 16, c: '#9d9a94', k: 'frame' },
   { p: m(A, [[170, 755], [478, 798], [466, 842], [205, 806]]), f: 5, c: '#c9bfae', k: 'panel' },
+  { p: [[-28.6, 45.2], [-21.6, 46.4], [-22.2, 49.9], [-29.2, 48.7]], f: 1, c: '#cdbf9e', k: 'plain' }, // hut on the pavement at the dog park
   { p: m(A, [[520, 722], [555, 727], [548, 778], [513, 773]]), f: 1, c: '#b99f86', k: 'plain' },
   { p: m(A, [[518, 790], [553, 795], [548, 832], [512, 828]]), f: 1, c: '#a89a88', k: 'plain' },
   { p: m(A, [[597, 737], [637, 742], [628, 798], [592, 793]]), f: 2, c: '#bcae9a', k: 'plain' },
@@ -183,8 +184,11 @@ export const PLACES = [
 // Play equipment, fences, tables
 export const PLAY = [{ at: A([460, 485]), yaw: .3 }, { at: A([997, 508]), yaw: 1.2 }, { at: B([652, 298]), yaw: -.4 }];
 export const TABLES = m(B, [[1052, 552], [1080, 548], [1108, 544]]);
+// h = height, net = wire mesh instead of bars, base = height of the solid wall under it (c = its colour; base >= h is a plain wall)
 export const FENCES = [
-  { h: 1.1, p: m(A, [[541, 641], [635, 657], [640, 635], [610, 590], [578, 573], [546, 597], [543, 622]]) },
+  { h: 1.7, base: 1.7, c: '#cdbf9e', p: m(A, [[541, 641], [635, 657]]) }, // dog park, street side: masonry wall
+  { h: 1.1, p: m(A, [[635, 657], [640, 635], [610, 590], [578, 573], [546, 597], [543, 622], [541, 641]]) },
+  { h: 2.1, net: 1, base: .95, c: '#b8b2a6', p: [[-73.2, 42.55], [-41.6, 47.27]] }, // park along Politkovskaia: concrete wall with mesh panels
   { h: 3, net: 1, p: m(A, [[515, 453], [509, 527], [550, 532]]) }, { h: 3, net: 1, p: m(A, [[515, 453], [558, 460], [554, 498]]) },
 ];
 export const BEDS = m(A, [[652, 325], [672, 328], [650, 343], [670, 346], [647, 361], [667, 364], [645, 379], [664, 382]]);
