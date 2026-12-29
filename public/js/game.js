@@ -7,7 +7,7 @@ import { Post } from '../lib/render/post.js';
 import { Sky } from '../lib/render/sky.js';
 import { StreetLight } from '../lib/render/street_light.js';
 import { Weather } from '../lib/render/weather.js';
-import { Rider } from '../lib/render/rider.js';
+import { Rider, RIDERS } from '../lib/render/rider.js';
 import { loadSheets } from './mats.js';
 import { buildWorld } from './world.js';
 import { makeLife } from './life.js';
@@ -31,7 +31,7 @@ async function boot() {
   const sheets = await loadSheets(low, (p) => { done = Math.max(done, .04 + p * .36); $('bar').style.width = done * 100 + '%'; });
   await tick('Laying bricks on 34 buildings', .42); const L = makeLayout(), world = new World(L); let st = .42;
   const parts = await buildWorld(scene, L, sheets, renderer, { low }, () => tick(st < .6 ? 'Laying bricks on 34 buildings' : 'Planting trees', st += .08));
-  await tick('Calling the neighbours out', .86); const rider = new Rider(scene), life = makeLife(scene, world, parts, low, L), weather = new Weather(scene, { n: touch ? 800 : low ? 1500 : 4200 }), snd = new Sound(), eyeWorld = { height: H, surface: (x, z) => world.inside(x, z) ? 255 : 0 };
+  await tick('Calling the neighbours out', .86); const rider = new Rider(scene, store.get('rider', 'beanie')); await rider.ready; const life = makeLife(scene, world, parts, low, L), weather = new Weather(scene, { n: touch ? 800 : low ? 1500 : 4200 }), snd = new Sound(), eyeWorld = { height: H, surface: (x, z) => world.inside(x, z) ? 255 : 0 };
   life.ev.bark = (d) => snd.bark(d); life.ev.flap = () => snd.flap(); rider.mode = 1; rider.calm = calm;
   const bike = new Bike(START.x, START.z, START.yaw), keys = new Set(), stick = { on: false, x: 0, y: 0 };
   const skipFly = !new URLSearchParams(location.search).has('fly'); // no flight over the yard before the ride, the camera waits behind the bike (?fly brings it back)
@@ -39,6 +39,8 @@ async function boot() {
   const setHour = (h) => { hour = h; store.set('hour', h); $('hour').value = h; const m = Math.round((h % 1) * 60 / 5) * 5 % 60; $('clock').textContent = `${Math.floor(h)}:${String(m).padStart(2, '0')}`; document.querySelectorAll('[data-time]').forEach(b => b.setAttribute('aria-pressed', Math.abs(HOURS[b.dataset.time] - h) < .06)); }, setTime = (n) => setHour(HOURS[n]); setHour(hour);
   const setRain = (v) => { weather.kind = v; $('rain').setAttribute('aria-pressed', v === 1); $('dry').setAttribute('aria-pressed', v !== 1); }; $('rain').onclick = () => setRain(1); $('dry').onclick = () => setRain(0); $('hour').oninput = (e) => setHour(+e.target.value);
 
+  $('riders').replaceChildren(...RIDERS.map((r) => { const b = document.createElement('button'); b.dataset.rider = r.id; b.textContent = r.name; return b; }));
+  const riderButtons = () => document.querySelectorAll('[data-rider]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.rider === rider.who)); riderButtons(); for (const b of document.querySelectorAll('[data-rider]')) b.onclick = async () => { if (b.dataset.rider === rider.who) return; await rider.setRider(b.dataset.rider); store.set('rider', rider.who); riderButtons(); };
   for (const b of document.querySelectorAll('[data-detail]')) { b.setAttribute('aria-pressed', (b.dataset.detail === 'light') === low); b.onclick = () => { if ((b.dataset.detail === 'light') === low) return; store.set('detail', b.dataset.detail); location.reload(); }; }
 
   // ---- places to find
