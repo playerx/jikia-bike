@@ -33,12 +33,23 @@ function skyColor(U, disc, far) {
 class SunShadow extends CSMShadowNode {
   _init(b) { super._init(b); this.lights.forEach((l, i) => { const s = l.shadow, k = uniform(new THREE.Vector3()).onRenderUpdate((f, self) => { const c = s.camera; self.value.set(1 / (c.right - c.left), 1 / (c.top - c.bottom), 1 / (c.far - c.near)); }); s.filterNode = sunFilter(i === 0, k); s.autoUpdate = false; s.needsUpdate = true; }); }
 }
+/** The sky photograph as plain pixels, checked before use: all light in the shade comes from it, and an iPhone short of memory can hand over a black picture. */
+export async function skyPhoto(url) {
+  let why; for (let go = 0; go < 3; go++) { if (go) await new Promise((r) => setTimeout(r, 400 * go)); try {
+    const res = await fetch(url); if (!res.ok) throw new Error(url + ' ' + res.status); const b = await createImageBitmap(await res.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }), w = b.width, h = b.height, c = document.createElement('canvas'); c.width = w; c.height = h;
+    const g = c.getContext('2d', { willReadFrequently: true }); g.translate(0, h); g.scale(1, -1); /* bottom row first, as textures are read */ g.drawImage(b, 0, 0); b.close(); const d = new Uint8Array(g.getImageData(0, 0, w, h).data.buffer); c.width = c.height = 0;
+    if (!litEverywhere(d, w, h)) throw new Error('the picture came out black');
+    const t = new THREE.DataTexture(d, w, h); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.generateMipmaps = false; t.minFilter = t.magFilter = THREE.LinearFilter; t.onUpdate = () => { t.image.data = null; }; /* on the graphics card now */ t.needsUpdate = true; return t;
+  } catch (e) { why = e; } } throw why;
+}
+/** Whether each of the three skies stacked in the picture has light in it. */
+export const litEverywhere = (d, w, h) => [0, 1, 2].every((k) => { let s = 0, n = 0; for (let y = Math.floor(h * (k + .1) / 3); y < h * (k + .9) / 3; y += 16) for (let x = 0; x < w; x += 16) { const i = (y * w + x) * 4; s += d[i] + d[i + 1] + d[i + 2]; n += 3; } return s / n > 12; });
 const GREY = new THREE.Color();
 export class Sky {
   constructor(renderer, scene, { shadow = 2048, far = 300 } = {}) {
     this.r = renderer; this.scene = scene; this.hour = 19; const blank = new THREE.DataTexture(new Uint8Array([90, 120, 160, 255]), 1, 1); blank.needsUpdate = true;
     const U = this.u = { zen: uniform(C('#fff')), hor: uniform(C('#fff')), glow: uniform(C('#fff')), sunC: uniform(C('#fff')), uSunD: env.uSun, uProbe: env.uProbe, uMoon: uniform(new THREE.Vector3(-.45, .62, .64).normalize()), uT: env.uTime, uMist: env.uMist, uCover: env.uCover, uFogCol2: env.uFogCol2, uFogSun: env.uFogSun, night: env.uNight, uCl: uniform(0), uPh: uniform(0), uEl: uniform(40), tSky: texture(blank) };
-    new THREE.TextureLoader().load('assets/tex/sky.webp', (t) => { t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; U.tSky.value = t; this.photo = 1; this.last = -9; });
+    skyPhoto('assets/tex/sky.webp').then((t) => { U.tSky.value = t; this.photo = 1; this.last = -9; }).catch((e) => console.warn('sky photo not used, the sky is painted instead:', e)); // without the photo uPh stays 0
     const farZ = renderer.reversedDepthBuffer ? 0 : 1;
     const M = (disc) => { const m = new THREE.NodeMaterial(); m.side = THREE.BackSide; m.depthWrite = false; m.depthTest = true; m.fog = false; m.name = 'sky' + disc; const p = cameraProjectionMatrix.mul(vec4(mat3(modelViewMatrix).mul(positionLocal), 1)); m.vertexNode = vec4(p.xy, p.w.mul(farZ), p.w); m.fragmentNode = skyColor(U, disc); return m; };
     this.dome = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 4), M(1)); this.dome.frustumCulled = false; this.dome.renderOrder = 5; this.dome.layers.enable(LAYER); scene.add(this.dome);
