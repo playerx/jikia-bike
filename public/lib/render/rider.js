@@ -4,7 +4,7 @@ const V = (a) => new THREE.Vector3(...a), DOWN = new THREE.Vector3(0, -1, 0), UP
 const PI = Math.PI, TAU = PI * 2;
 const ARM_POLE = (q) => V([q * .75, -.7, .25]), LEG_POLE = (q) => V([q * .05, .3, -1]), SHIN = .385; // knee → ankle of the modelled rider; the game's shin (.46) reaches the sole
 /** The riders to pick from, the first one is the default: the hand-built one (helmet and jacket, drawn in lib/models/bike.js) and the modelled ones (glTF in public/models, built by blender/*.py). */
-export const RIDERS = [{ id: 'beanie', name: 'Mr. George', file: 'rider.glb', face: 'george-1.webp', dot: '#7fa04a' }, { id: 'ani', name: 'Ani', file: 'ani.glb', face: 'ani-1.webp', dot: '#a06be0' }, { id: 'classic', name: 'Classic' }];
+export const RIDERS = [{ id: 'ani', name: 'Ani', file: 'ani.glb', face: 'ani-1.webp', dot: '#a06be0' }, { id: 'beanie', name: 'Mr. George', file: 'rider.glb', face: 'george-1.webp', dot: '#7fa04a' }, { id: 'classic', name: 'Classic' }];
 /** The ones a player can be. Classic only stands in when a model cannot be fetched. */
 export const PLAYABLE = RIDERS.filter((r) => r.file);
 // ---- human gait. One cycle u = 0..1 starts when this foot lands. On the ground the shoe is fixed to it (rolling over heel, then toe); the swing goes
