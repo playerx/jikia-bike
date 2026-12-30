@@ -1,4 +1,4 @@
-# The rider "Beanie": a stocky man in an olive knit beanie, white shirt tucked into blue jeans with a brown belt, dark sneakers, red-brown beard.
+# The rider "Mr. George" (id: beanie): a stocky man in an olive knit beanie, white shirt tucked into blue jeans with a brown belt, dark sneakers, red-brown beard.
 # Modelled from the user's A-pose turnaround video. See riderlib.py for the coordinates, the rig and the export; usage: blender/run.sh blender/rider.py [-- export|render|all]
 import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from riderlib import *

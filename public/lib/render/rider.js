@@ -4,7 +4,7 @@ const V = (a) => new THREE.Vector3(...a), DOWN = new THREE.Vector3(0, -1, 0), UP
 const PI = Math.PI, TAU = PI * 2;
 const ARM_POLE = (q) => V([q * .75, -.7, .25]), LEG_POLE = (q) => V([q * .05, .3, -1]), SHIN = .385; // knee → ankle of the modelled rider; the game's shin (.46) reaches the sole
 /** The riders to pick from, the first one is the default: the hand-built one (helmet and jacket, drawn in lib/models/bike.js) and the modelled ones (glTF in public/models, built by blender/*.py). */
-export const RIDERS = [{ id: 'ani', name: 'Ani', file: 'ani.glb' }, { id: 'beanie', name: 'Beanie', file: 'rider.glb' }, { id: 'classic', name: 'Classic' }];
+export const RIDERS = [{ id: 'ani', name: 'Ani', file: 'ani.glb' }, { id: 'beanie', name: 'Mr. George', file: 'rider.glb' }, { id: 'classic', name: 'Classic' }];
 // ---- human gait. One cycle u = 0..1 starts when this foot lands. On the ground the shoe is fixed to it (rolling over heel, then toe); the swing goes
 // smoothly through keys [part of the swing, ankle forward of the hips, ankle height, foot pitch (toe up +)]. Metres and radians, for legs of this rig.
 const HEEL = .085, TOE = .2, ANK = .075, mixN = (a, b, t) => a + (b - a) * t, ease = (x) => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
