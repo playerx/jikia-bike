@@ -115,10 +115,11 @@ const BARK = { jacaranda: ['barkR', '#d8cdc4', .8, 1.7], plane: ['barkP', '#ffff
   palm: ['barkR', '#ffffff', .8, 1.9, [.70, .65, .86], .5], pine: ['barkR', '#dcb898', .42, 2.0, [.86, .88, .92], .25, .09], cypress: ['barkR', '#d2c4b2', .8, 1.6, [1.3, 1.2, 1.15], .2] };
 let once = null;
 /** Loads everything (about 4 MB) and returns the table described at the top. Later calls give the same promise. */
-export function loadRealProps(renderer, base = 'props/') { return once ??= load(renderer, base).catch((e) => { once = null; throw e; }); }
-async function load(renderer, base) {
-  const bin = fetchPacked(base + 'props.json').then((b) => openFile(b)), P = (n, o) => pic(base + n, o, renderer), S = { srgb: true }, far = Promise.all([P('far.webp', { ...S, aniso: 2 }), P('farn.webp', { aniso: 2 })]).catch(() => [null, null]);
-  const [d, leaf, leafN, prop, propN, barkP, barkR, [f, fn]] = await Promise.all([bin, P('leaves.webp', { ...S, aniso: 4 }), P('leavesn.webp', { aniso: 2 }), P('props.webp', S), P('propsn.webp'), P('bark.webp', { ...S, crop: [0, 0, 512, 512], repeat: true }), P('bark.webp', { ...S, crop: [0, 512, 512, 512], repeat: true }), far]), tex = { leaf, leafN, prop, propN, barkP, barkR, far: f, farN: fn };
+export function loadRealProps(renderer, base = 'props/', half = false) { return once ??= load(renderer, base, half).catch((e) => { once = null; throw e; }); }
+async function load(renderer, base, half) { // half: the half-size pictures, for phones
+  const B = half ? 256 : 512;
+  const bin = fetchPacked(base + 'props.json').then((b) => openFile(b)), P = (n, o) => pic(base + (half ? 'half/' : '') + n, o, renderer), S = { srgb: true }, far = Promise.all([P('far.webp', { ...S, aniso: 2 }), P('farn.webp', { aniso: 2 })]).catch(() => [null, null]);
+  const [d, leaf, leafN, prop, propN, barkP, barkR, [f, fn]] = await Promise.all([bin, P('leaves.webp', { ...S, aniso: 4 }), P('leavesn.webp', { aniso: 2 }), P('props.webp', S), P('propsn.webp'), P('bark.webp', { ...S, crop: [0, 0, B, B], repeat: true }), P('bark.webp', { ...S, crop: [0, B, B, B], repeat: true }), far]), tex = { leaf, leafN, prop, propN, barkP, barkR, far: f, farN: fn };
   const R = { trees: {}, tex }, M = propMaterial(tex), kinds = Object.keys(d.trees), quad = new THREE.PlaneGeometry(2, 2); quad.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
   for (const k of kinds) { const o = d.trees[k], [bk, tint, tile, lift, leafTint = [1, 1, 1], shine = .3, bump = .05] = BARK[k], T = R.trees[k] = { near: [{}, {}], mid: [{}, {}], far: [], size: o.size, sizes: [o.size, (o.other ?? o).size] }; let made = null;
     for (const v of [0, 1]) { // the two trees of a kind share their materials, unless they differ in size as the two palms do

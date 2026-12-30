@@ -174,6 +174,9 @@ export const PATHS = [
 ];
 // Public pavements beside Politkovskaia (offset lines are generated in layout.js)
 
+// Where the characters begin, by id (lib/render/rider.js), also for "Back to start". Whoever is not played waits there on foot beside their bike. look: how far the camera stands round to the side until they move off.
+// Mr. George: the old start on the main street. Ani: outside the pastry shop Lilisi, facing down the street towards him, with the shop front in the picture.
+export const HOMES = { beanie: START, ani: { x: 31, z: -139.5, yaw: 3.05, look: .9 } };
 export const PLACES = [
   { id: 'dogs', ka: 'ძაღლების მოედანი', en: 'Dog park', at: A([585, 615]) },
   { id: 'court', ka: 'სპორტული მოედანი', en: 'Sports court', at: A([565, 500]) },

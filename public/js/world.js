@@ -169,12 +169,12 @@ export async function buildWorld(scene, L, sheets, renderer, opt, step) {
   await step();
 
   // ---- ground
-  const [m1, m2, paint, small] = T.groundSheets(opt.low ? 2048 : 4096); out.mapCanvas = small; const gm = groundMaterial(sheets, m1, m2, paint, BOUNDS, PITS3);
+  const [m1, m2, paint, small] = T.groundSheets(opt.lite ? 1024 : opt.low ? 2048 : 4096); out.mapCanvas = small; const gm = groundMaterial(sheets, m1, m2, paint, BOUNDS, PITS3);
   { const ax = (c, lo, hi) => { const l = []; for (let v = lo; v <= hi; v += 4) l.push(v); for (let d = 6, v = lo; v > c - 4200;) { v -= d; d *= 1.5; l.unshift(v); } for (let d = 6, v = l[l.length - 1]; v < c + 4200;) { v += d; d *= 1.5; l.push(v); } return l; }, X = ax(55, -230, 340), Z = ax(-90, -375, 195), g = new THREE.BufferGeometry(), p = [], n = [], ix = []; for (const z of Z) for (const x of X) { p.push(x, HT(x, z), z); const [a, b] = Math.abs(x - 55) < 268 && Math.abs(z + 90) < 268 ? slope(x, z) : [0, 0], l = Math.hypot(a, 1, b); n.push(-a / l, 1 / l, -b / l); } const w = X.length; for (let j = 0; j < Z.length - 1; j++) for (let i = 0; i < w - 1; i++) { const o = j * w + i; ix.push(o, o + w, o + 1, o + 1, o + w, o + w + 1); } g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3)); g.setIndex(ix); const m = new THREE.Mesh(g, gm); m.receiveShadow = true; m.frustumCulled = false; m.layers.enable(LAYER); scene.add(m); }
   await step();
 
   // ---- scanned trees and small props
-  const RP = out.props = await loadRealProps(renderer, 'assets/props/'); await step();
+  const RP = out.props = await loadRealProps(renderer, 'assets/props/', opt.half); await step();
   const sprig = RP.tex.leaf; add(ivy, sprigMaterial(sprig), { cast: false, street: false });
   { const kinds = ['cypress', 'pine', 'plane', 'nettle'], TR = {}, r = rng(31); for (const k of kinds) { const t = RP.trees[k], two = (l, cap, cast) => [0, 1].map(v => { const m = t[l][v]; return new Pool(scene, [[m.wood.geometry, m.wood.material, cast, cast && m.wood.depth], [m.leaf.geometry, m.leaf.material, cast, cast && m.leaf.depth]], cap); }); TR[k] = { near: two('near', 40, false), mid: two('mid', 150, true), far: [0, 1].map(v => new Pool(scene, [[t.far[v].geometry, t.far[v].material, true, t.far[v].depth]], 900)), list: [] }; }
     const R0 = { cypress: 1.5, pine: 5.8, plane: 5.9, nettle: 4.5 }; for (const t of L.trees) { let k = t.t === 0 ? (r() < .72 ? 'cypress' : 'pine') : t.t === 1 ? 'plane' : 'nettle'; const room = buildDist(t.x, t.z) - 1.2, s = Math.max(.3, Math.min(t.t === 0 ? .55 + t.s * .4 : t.t === 1 ? t.s * .78 : t.s * 1.05, room / R0[k])); TR[k].list.push([t.x, t.z, on(t.x, t.z, -.04, t.r, s), Math.floor(r() * 2)]); }

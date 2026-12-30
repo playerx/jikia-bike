@@ -51,7 +51,8 @@ body:not(.riding) #hud button{visibility:hidden}
 #top{position:absolute;top:max(14px,env(safe-area-inset-top));left:max(16px,env(safe-area-inset-left));display:flex;gap:10px;align-items:center}
 #top output,#lapt{background:var(--coal);border-radius:6px;padding:10px 14px;font-weight:700;font-variant-numeric:tabular-nums}#n{color:var(--amber)}
 #toast{position:absolute;top:18%;left:50%;transform:translate(-50%,-14px);background:var(--cream);color:var(--coal);border-radius:8px;padding:14px 24px;text-align:center;opacity:0;transition:.35s;width:max-content;max-width:88vw}#toast.on{opacity:1;transform:translate(-50%,0)}#toast b{display:block;font-size:24px;font-weight:900;line-height:1.2}
-#pad,#bell{display:none}
+#pad{display:none}#swap{position:absolute;right:max(24px,env(safe-area-inset-right));bottom:calc(max(18px,env(safe-area-inset-bottom)) + 184px);width:54px;height:54px;padding:0;border-radius:50%;border:3px solid var(--amber);background:#a3a6a8;transition:transform .15s}#swap:active{transform:scale(.93)}#swap img{display:block;width:100%;height:100%;border-radius:50%;pointer-events:none}#swap kbd{position:absolute;right:-6px;bottom:-4px;font:700 13px/22px system-ui,sans-serif;width:22px;border-radius:5px;background:var(--coal)}
+#pad,#swap,#near,#sp,#top{transition:opacity .3s}.swapping #pad,.swapping #swap,.swapping #near,.swapping #sp,.swapping #top{opacity:0}.swapping #hud *{pointer-events:none!important}
 #panel{position:fixed;top:0;right:0;bottom:0;width:min(400px,100%);background:var(--coal);padding:max(22px,env(safe-area-inset-top)) 24px 30px;overflow-y:auto;z-index:3}
 #panel h2{font-size:22px;margin:22px 0 10px;font-weight:900}#panel h2:first-of-type{margin-top:0}#panel p{font-size:15px;margin-top:8px;color:#d5cbbb}#panel a{color:var(--amber)}
 #panel .g{display:flex;gap:8px;flex-wrap:wrap}#panel button{background:#3a3d42}#panel button[aria-pressed=true]{background:var(--amber);color:var(--coal)}#panel #lapb{background:var(--brick)}#close{float:right}
@@ -61,7 +62,7 @@ body:not(.riding) #hud *{pointer-events:none!important}
 #load{position:fixed;right:20px;top:20px;background:var(--coal);padding:12px 18px;border-radius:6px;font-weight:700;max-width:80vw}
 #prog{position:fixed;left:0;right:0;top:0;height:6px;background:rgba(31,33,36,.35)}#bar{display:block;height:100%;width:0;background:var(--brick);transition:width .4s}
 #panel input[type=range]{width:100%;height:44px;accent-color:var(--amber)}
-@media(pointer:coarse){#near{bottom:auto;top:max(78px,calc(env(safe-area-inset-top) + 70px));left:16px;transform:none;max-width:56vw;text-align:left}#pad,#bell{display:block;position:absolute;pointer-events:auto}#pad{left:max(20px,env(safe-area-inset-left));bottom:max(24px,env(safe-area-inset-bottom));width:140px;height:140px;border-radius:50%;background:rgba(31,33,36,.55);border:3px solid var(--cream);touch-action:none}#nub{position:absolute;left:43px;top:43px;width:48px;height:48px;border-radius:50%;background:var(--cream)}#bell{right:max(24px,env(safe-area-inset-right));bottom:max(44px,env(safe-area-inset-bottom));width:84px;height:84px;border-radius:50%;background:var(--amber);color:var(--coal);padding:0}#mm{width:112px;height:112px;bottom:auto;top:max(68px,calc(env(safe-area-inset-top) + 60px))}#sp{display:none}.keys{display:none}}
+@media(pointer:coarse){#near{bottom:auto;top:max(78px,calc(env(safe-area-inset-top) + 70px));left:16px;transform:none;max-width:56vw;text-align:left}#pad{display:block;position:absolute;pointer-events:auto}#pad{left:max(20px,env(safe-area-inset-left));bottom:max(24px,env(safe-area-inset-bottom));width:140px;height:140px;border-radius:50%;background:rgba(31,33,36,.55);border:3px solid var(--cream);touch-action:none}#nub{position:absolute;left:43px;top:43px;width:48px;height:48px;border-radius:50%;background:var(--cream)}#swap{bottom:max(44px,env(safe-area-inset-bottom));width:60px;height:60px}#swap kbd{display:none}#mm{width:112px;height:112px;bottom:auto;top:max(68px,calc(env(safe-area-inset-top) + 60px))}#sp{display:none}.keys{display:none}}
 @media(max-width:560px){#top{gap:6px}#top button{padding:10px 12px}#toast{top:27%}#toast b{font-size:20px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -76,7 +77,7 @@ body:not(.riding) #hud *{pointer-events:none!important}
 <div id="sp"><b id="kmh">0</b> <span>km/h</span><small><i id="alt"></i> <i id="grade"></i></small></div>
 <div id="near" hidden><b></b><span></span></div>
 <canvas id="mm" width="336" height="336" aria-label="Map"></canvas>
-<div id="pad"><div id="nub"></div></div><button id="bell">Bell</button>
+<div id="pad"><div id="nub"></div></div><button id="swap"><img alt="" width="84" height="84" draggable="false"><kbd>X</kbd></button>
 <div id="toast" role="status"></div>
 </div>
 <aside id="panel" hidden>
@@ -96,9 +97,9 @@ body:not(.riding) #hud *{pointer-events:none!important}
 <h2>Places to find</h2>
 <ul id="places"></ul>
 <h2 class="keys">Keys</h2>
-<p class="keys">W A S D or arrows ride. Space rings the bell. C changes the camera, T the time, Q the weather, R returns to the start, drag to look around.</p>
+<p class="keys">W A S D or arrows ride. X switches character, E gets on and off the bike, space rings the bell. C changes the camera, T the time, Q the weather, R returns to the start, drag to look around.</p>
 <h2>Controller</h2>
-<p>Left stick steers, R2 pedals, L2 brakes, right stick looks around. ✕ rings the bell, △ changes the camera, □ the time, ○ the weather, L1 returns to the start, Options opens this menu.</p>
+<p>Left stick steers, R2 pedals, L2 brakes, right stick looks around. ✕ rings the bell, △ changes the camera, □ the time, ○ the weather, L1 returns to the start, R1 gets on and off the bike, pressing the right stick switches character, Options opens this menu.</p>
 <h2>About this place</h2>
 <p>Buildings, streets, paths, courts and greenery follow OpenStreetMap map views, © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, ODbL 1.0; the traced layout is in js/data.js under the same licence. Business names and their places are from OpenStreetMap too, shown in plain lettering; their interiors are stand-ins. Ground heights follow NASA SRTM elevation data (2000), smoothed. Most building heights are estimates; people and cars are invented. Not connected to the developer.</p>
 <p>Renderer parts, bicycle and car models come from <a href="https://github.com/drcollect/bike-lisbon">Bike Lisbon</a> (MIT). People: Microsoft Rocketbox (MIT). Trees, plants, furniture and ground surfaces: Poly Haven and ambientCG (CC0). Notices are in lib/THIRD_PARTY.txt.</p>
@@ -107,6 +108,6 @@ body:not(.riding) #hud *{pointer-events:none!important}
 <div id="prog"><i id="bar"></i></div>
 <script>for(const e of["gesturestart","gesturechange","gestureend","contextmenu"])addEventListener(e,x=>x.preventDefault());let lt=0;addEventListener("touchend",x=>{const n=Date.now();if(n-lt<350&&!x.target.closest("button,#panel,input"))x.preventDefault();lt=n},{passive:false});addEventListener("touchmove",x=>{if(!x.target.closest("#panel,#credit,button"))x.preventDefault()},{passive:false})</script>
 <script type="module" src="js/game.js"></script>
-<script>if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}))</script>
+<script>if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).catch(() => {}))</script>
 </body>
 </html>

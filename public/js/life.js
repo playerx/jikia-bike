@@ -33,7 +33,7 @@ function dogParts(coat, light, seed) {
     , tail: sculpt(tail, [-.07, -.06, -.06], [.07, .31, .20], .014, (x, y) => mix(sat((y - .16) * 7))) };
 }
 
-export function makeLife(scene, world, parts, low, L) {
+export function makeLife(scene, world, parts, low, L, people = true) {
   const R = rng(404), C = crowd(scene, { quality: low ? .5 : 1, base: 'assets/people/', all: !low }), P = []; C.ground = H;
   // ---- where people walk: the mapped footpaths, and lanes along both sides of the streets wherever there is room
   const routes = []; const solid = (x, z) => { const [a, b] = world.push(x, z, .22); return Math.hypot(a, b) > .02; };
@@ -52,7 +52,7 @@ export function makeLife(scene, world, parts, low, L) {
   for (const [x, z, ry] of parts.cafes) for (const [lx, lz] of [[-.72, .05], [.70, -.1]]) if (G() < .7) { const c = Math.cos(ry), s = Math.sin(ry), X = x + lx * c + lz * s, Z = z - lx * s + lz * c; put(X, Z, Math.atan2(x - X, -(z - Z)), G() < .5 ? 'sit' : 'sit2'); }
   for (let i = 0; i < 4; i++) put(SHELTER[0] - 1.6 + i * .95 + G() * .3, SHELTER[1] + .5 + G() * .5, Math.PI + (G() - .5), ['phone', 'idle', 'look', 'talk'][i]);
   for (const p of PLACES) if (/play|court|dogs|picnic/.test(p.id)) for (let i = 0; i < 4; i++) { const a = G() * 6.28, d = 2.6 + G() * 2.4, x = p.at[0] + Math.cos(a) * d, z = p.at[1] + Math.sin(a) * d; if (!solid(x, z)) put(x, z, G() * 6.28, ['idle', 'talk', 'look', 'phone'][i], p.id.startsWith('play') && i < 2 ? { want: { child: true } } : {}); }
-  C.keep('stay', stay); for (const s of stay) if (!/sit/.test(s[4].move)) world.add({ x: s[0], z: s[2], r: .24 }); C.load();
+  C.keep('stay', stay); for (const s of stay) if (!/sit/.test(s[4].move)) world.add({ x: s[0], z: s[2], r: .24 }); if (people) C.load();
 
   // ---- yard dogs with yellow ear tags
   const fur = wire(new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: .95 }), (m) => { m.colorNode = Fn(() => { const q = positionGeometry, a = noise(vec2(q.x.mul(1.6).add(q.y.mul(1.3)), q.z.mul(.35))).mul(.5).add(noise(vec2(q.y.mul(3.1).sub(q.x.mul(2)), q.z.mul(.8).add(.3))).mul(.5)); return vec4(vec3(a.mul(.72).add(.62)), 1); })(); m._after = (c) => { const r_ = pow(max(dot(normalView, positionViewDirection), 0).oneMinus(), 2.5); c.reflectedLight.indirectDiffuse.addAssign(diffuseColor.rgb.mul(c.irradiance).mul(r_).mul(.5)); }; }, 'fur');
